@@ -1620,10 +1620,10 @@ const RELICS = [
 const PORTS_TPL = [
   { name:"Нордхейм",       fac:"alliance", bio:B_MEAD, x:48,  y:266, prod:["grain","powder","iron"], need:["spice","rum","oil"] },
   { name:"Белый Форт",     fac:"alliance", bio:B_MEAD, x:114, y:276, prod:["grain","wood","iron"],   need:["powder","rum","cloth"] },
-  { name:"Залив Света",    fac:"alliance", bio:B_MEAD, x:44,  y:174, prod:["wood","cloth","oil"],    need:["iron","spice","grain"] },
-  { name:"Кровавый Порт",  fac:"horde",    bio:B_ORC,  x:268, y:52,  prod:["iron","powder","grain"], need:["cloth","spice","oil"] },
-  { name:"Пепельная Башня",fac:"horde",    bio:B_ORC,  x:264, y:134, prod:["iron","wood","grain"],   need:["powder","rum","cloth"] },
-  { name:"Чёрный Утёс",    fac:"horde",    bio:B_ORC,  x:270, y:218, prod:["oil","wood","rum"],      need:["iron","spice","grain"] }
+  { name:"Залив Света",    fac:"alliance", bio:B_MEAD, x:44,  y:174, prod:["wood","cloth","oil","spice"], need:["iron","grain"] },
+  { name:"Кровавый Порт",  fac:"horde",    bio:B_ORC,  x:268, y:52,  prod:["iron","powder","grain"],      need:["cloth","spice","oil"] },
+  { name:"Пепельная Башня",fac:"horde",    bio:B_ORC,  x:264, y:134, prod:["iron","wood","grain"],        need:["powder","rum","cloth"] },
+  { name:"Чёрный Утёс",    fac:"horde",    bio:B_ORC,  x:270, y:218, prod:["oil","wood","rum","spice"],   need:["iron","grain"] }
 ];
 const genOutpostName = fac => {
   const used = new Set((W&&W.ports?W.ports:[]).map(x=>x.name));
@@ -2993,7 +2993,7 @@ const burnPort = (p, amt, what) => { amt=Math.round(amt); p.gold-=amt; W.burned=
 const facDebtPorts = fac => (!W||!fac||fac==="cursed")?[]:W.ports.filter(x=>!x.razed&&x.fac===fac&&(x.debtToPlayer||0)>0);
 const facDebtTotal = fac => Math.floor(facDebtPorts(fac).reduce((s,x)=>s+(x.debtToPlayer||0),0));
 const allDebtTotal = () => W?Math.floor(W.ports.reduce((s,x)=>s+(!x.razed&&!isHostile(x.fac)?(x.debtToPlayer||0):0),0)):0;
-const spendFacDebt = (p, amt, what) => { let rem=Math.max(0,Math.floor(amt)), used=0; const src=facDebtPorts(p.fac).sort((a,b)=>(b.id===p.id?1:0)-(a.id===p.id?1:0)||(b.debtToPlayer-a.debtToPlayer)); for(const sp of src){ if(rem<=0) break; const take=Math.min(Math.floor(sp.debtToPlayer||0),rem); if(take>0){ sp.debtToPlayer-=take; sp.debtPaid=(sp.debtPaid||0)+take; rem-=take; used+=take; logTx(sp.name,W.hero.name,"Вексель ("+p.name+"): "+what+" ("+take+"з)"); } } return used; };
+const spendFacDebt = (p, amt, what) => { let rem=Math.max(0,Math.floor(amt)), used=0; const src=facDebtPorts(p.fac).sort((a,b)=>(b.id===p.id?1:0)-(a.id===p.id?1:0)||(b.debtToPlayer-a.debtToPlayer)); for(const sp of src){ if(rem<=0) break; const take=Math.min(Math.floor(sp.debtToPlayer||0),rem); if(take>0){ sp.debtToPlayer-=take; sp.debtPaid=(sp.debtPaid||0)+take; if(sp.id!==p.id){ const wire=Math.min(take,Math.max(0,Math.floor(sp.gold)-220)); if(wire>0){ sp.gold-=wire; p.gold+=wire; logTx(sp.name,p.name,"Расчёт по расписке ("+wire+"з)"); } } rem-=take; used+=take; logTx(sp.name,W.hero.name,"Вексель ("+p.name+"): "+what+" ("+take+"з)"); } } return used; };
 const payPortDebtOff = (p, amt, what) => { amt=Math.round(amt); if(amt<=0) return 0; const used=spendFacDebt(p,amt,what), cash=amt-used; if(cash>0) payPort(p,cash,what); return cash; };
 const portCashNeed = (p, amt) => Math.max(0, Math.round(amt) - facDebtTotal(p.fac));
 const portBtnLbl = (p, amt) => { amt=Math.round(amt); const useD=Math.min(facDebtTotal(p.fac),amt), cash=amt-useD; return useD<=0?iG(amt):(cash<=0?iD(useD):(iG(cash)+" + "+iD(useD))); };
@@ -3380,7 +3380,7 @@ const rLbl = v => v>=65?"Союзник":(v>=25?"Друг":(v>-30?"Нейтра�
 const chRel = (f, d) => {
   if (f==="cursed"||f==="player") return;
   W.rel[f] = clamp((W.rel[f]||0) + d, -100, 100);
-  if (W.rel[f]<=-30) W.ports.forEach(p=>{ if(p.fac===f){ if(p.benefactor){ p.benefactor=false; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; } defaultPortDebt(p); } });
+  if (W.rel[f]<=-30) W.ports.forEach(p=>{ if(p.fac===f){ p.shares=0; if(p.benefactor){ p.benefactor=false; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; } defaultPortDebt(p); } });
   if (d<0 && W.member===f && W.rel[f]<10) { W.member=null; resetMerit(); showN("Вы исключены из фракции " + FACS[f].name); }
 };
 const findNearLand = (tx,ty) => {
@@ -3398,11 +3398,14 @@ const findNearWtr = (tx,ty) => {
 const mkCrew = (t, b=null) => { const d = CREW_DB[t], cid=W.nid++, ab = !!(W.hero&&W.hero.onShip), sp = b ? spawnAroundBldg(b, W.hero.x, W.hero.y, cid) : (W.hero ? findFreeTile(W.hero.x, W.hero.y+1, 0) : {x:0,y:0}); if(!ab) claimTile(sp.x,sp.y,cid); return { id:cid, type:t, hp:d.hp, maxHp:d.hp, cd:0, anim:0, dir:4, aboard:ab, x:sp.x+0.5, y:sp.y+0.5, txi:sp.x, tyi:sp.y, path:[] }; };
 const shMaxHp = () => SHIPS[W.ship.tier].hp + W.ship.upg.arm * 75;
 const shMaxCg = () => SHIPS[W.ship.tier].cargo + W.ship.upg.hold * 6;
-const cgUsed = () => Object.values(W.cargo).reduce((a,b)=>a+b,0);
+const cgUsed = () => Object.values(W.cargo).reduce((a,b)=>a+b,0) + ((W.actQ && W.actQ.type === "freight") ? (W.actQ.qty || 0) : 0);
 const shSpd = () => SHIPS[W.ship.tier].spd + W.ship.upg.sails*0.28;
 const canDmg = () => Math.round(11 + SHIPS[W.ship.tier].can*3 + W.ship.upg.can*3.5 + W.crew.reduce((s,c)=>s+CREW_DB[c.type].rel*10,0));
 const canRel = () => clamp(2.2 - W.ship.upg.can*0.13 - W.crew.reduce((s,c)=>s+CREW_DB[c.type].rel*0.75,0), 1.05, 2.3);
-const maxConvoys = () => W ? Math.min(4, 2 + W.ports.filter(x => !x.razed && x.benefactor).length) : 2;
+const portShares = p => p ? (typeof p.shares === "number" ? p.shares : (p.benefactor ? 3 : 0)) : 0;
+const portSharePrice = p => (!p || p.razed || p.fac === "cursed") ? 999 : Math.round(160 + p.tier * 120 + p.bldgs.filter(b => b.done).length * 25);
+const portCreditCap = p => (!p || p.razed || p.fac === "cursed") ? 0 : (p.tier * 450 + ((p.mines || (p.mine ? [p.mine] : [])).some(m => m && m.gold > 0) ? 450 : 0));
+const maxConvoys = () => W ? Math.min(4, 2 + W.ports.filter(x => !x.razed && portShares(x) >= 3).length) : 2;
 const MINE_BAG = 25, TRD_FLOAT = 300, TRD_CAP = 600, BENEFACTOR_REQ = 650, WOOD_PER_BOX = 50, OIL_PER_BOX = 50;
 const dbgEcoFac = f => (DBG && DBG.ecoHealth && DBG.ecoHealth.byFac[f]) || null;
 const dbgEcoProd = (g, n = 1) => { if (DBG && DBG.ecoHealth && DBG.ecoHealth.prodByG[g] !== undefined) DBG.ecoHealth.prodByG[g] += n; };
@@ -3482,10 +3485,11 @@ const payPortDebt = (p, isDaily = true) => {
   if (!p || p.razed || p.fac === "cursed" || isHostile(p.fac) || !(p.debtToPlayer > 0)) return 0;
   const underAtk = p.siege > 0 || (p.landThreat || 0) >= 18 || (p.seaThreat || 0) >= 22;
   const hasPeons = W.peons.some(x => x.portId === p.id);
-  const reserve = underAtk ? 420 : (hasPeons ? 150 : 210);
+  const reserve = underAtk ? 520 : (hasPeons ? 380 : 300);
   const avail = Math.max(0, Math.floor(p.gold) - reserve);
   const minPay = isDaily ? 1 : 25;
-  const amt = Math.min(avail, Math.floor(p.debtToPlayer));
+  const slice = isDaily ? Math.ceil(avail * 0.65) : Math.floor(avail * 0.55);
+  const amt = Math.min(slice, Math.floor(p.debtToPlayer));
   if (amt >= minPay && portPayPlayer(p, amt, "Выплата векселя")) {
     p.debtToPlayer -= amt; p.debtPaid = (p.debtPaid || 0) + amt; p.debtLastDay = W.day; p.debtWaitDays = 0;
     if (!isDaily) showN("Вексель: " + p.name + " выплатил +" + amt + "з" + (p.debtToPlayer > 0 ? " (осталось " + Math.floor(p.debtToPlayer) + "з)" : " (погашен!)"));
@@ -3534,10 +3538,8 @@ const pushCargoLot = (map, g, q, ox, oy) => {
 };
 const creditBenefactorProfit = (p, netProf) => {
   const add = Math.floor(netProf);
-  if (!p || !p.benefactor || add <= 0) return;
-  const pool = (p.tradeProfitRem || 0) + add;
-  p.divPending = (p.divPending || 0) + Math.floor(pool / 4);
-  p.tradeProfitRem = pool % 4;
+  if (!p || add <= 0) return;
+  p.dayTradeRev = (p.dayTradeRev || 0) + add;
   p.tradeProfit = (p.tradeProfit || 0) + add;
 };
 const pPriceAt = (p, g, buy, stVal, originPos = null) => {
@@ -3545,10 +3547,10 @@ const pPriceAt = (p, g, buy, stVal, originPos = null) => {
   const bio = (p.prod && p.prod.includes(g)) ? 0.78 : ((p.need && p.need.includes(g)) ? 1.32 : 1.0);
   const war = (p.siege > 0 || (p._memWar !== undefined ? p._memWar : W.ports.some(x => x.id !== p.id && isWar(x.fac, p.fac) && dist(x.x, x.y, p.x, p.y) < 52))) && (g === "powder" || g === "iron" || g === "grain" || g === "wood") ? 1.24 : 1.0;
   const shortM = ((p.starving && g === "grain") || (p.noPowder && g === "powder")) ? 1.35 : (((p.wood < 180 && g === "wood") || (p.oil < 120 && g === "oil")) ? 1.30 : 1.0);
-  const isBen = !!p.benefactor;
-  const buyRp = isBen ? 0.78 : clamp(1 - (W.rel[p.fac] || 0) * 0.0012, 0.88, 1.15);
+  const shN = portShares(p);
+  const buyRp = shN >= 3 ? 0.80 : (shN >= 1 ? 0.90 : clamp(1 - (W.rel[p.fac] || 0) * 0.0012, 0.88, 1.15));
   if (buy) return Math.max(4, Math.round(GOODS[g].base * sc * bio * war * shortM * 1.10 * buyRp));
-  const sellRp = isBen ? 1.18 : clamp(1 + (W.rel[p.fac] || 0) * 0.001, 0.86, 1.12);
+  const sellRp = shN >= 3 ? 1.16 : (shN >= 1 ? 1.08 : clamp(1 + (W.rel[p.fac] || 0) * 0.001, 0.86, 1.12));
   const hasOrig = originPos && typeof originPos.x === "number";
   const dd = hasOrig ? dist(p.x, p.y, originPos.x, originPos.y) : 0;
   const dm = hasOrig ? distMult(dd) : 1.0;
@@ -3688,7 +3690,7 @@ const sellTraderCargo = (sh, p) => {
   for (const [g, q] of Object.entries(sh.cargo)) {
     if (q <= 0) { delete sh.cargo[g]; if (sh.cargoOrigin) delete sh.cargoOrigin[g]; delete sh.cargoCost[g]; continue; }
     const lots = getLots(sh.cargoOrigin, g, q), avgCost = (q > 0 && sh.cargoCost[g] > 0) ? (sh.cargoCost[g] / q) : 0;
-    let sold = 0, gross = 0, feeSum = 0;
+    let sold = 0, gross = 0, debtGross = 0, feeSum = 0;
     for (const lot of lots) {
       if (lot.x !== null && dist(p.x, p.y, lot.x, lot.y) <= 28) continue;
       totEligible += lot.q;
@@ -3697,15 +3699,19 @@ const sellTraderCargo = (sh, p) => {
         const pr = pPriceAt(p, g, false, p.stock[g] || 0, lot);
         const fee = (sh.fac !== "guild" && p.fac === "guild") ? Math.round(pr * 0.15) : 0;
         const net = Math.max(1, pr - fee);
-        if (p.gold < net) { totUnsoldCash += lot.q; totCashShort += lot.q * net; break; }
-        p.gold -= net; sh.gold += net;
+        const canBill = sh.isPlayerConvoy && sh.gold >= 120 && !isHostile(p.fac) && p.fac !== "cursed" && Math.floor(p.debtToPlayer || 0) + net <= portCreditCap(p);
+        if (p.gold >= net) { p.gold -= net; sh.gold += net; gross += net; }
+        else if (canBill) { p.debtToPlayer = (p.debtToPlayer || 0) + net; p.debtOrig = (p.debtOrig || 0) + net; p.debtLastDay = W.day; p.debtWaitDays = 0; debtGross += net; }
+        else { totUnsoldCash += lot.q; totCashShort += lot.q * net; break; }
+        p.dayMarketRev = (p.dayMarketRev || 0) + Math.max(1, Math.round(net * 0.12));
         unpackPortRes(p, g, true);
         if (plan && plan.unitExp && plan.unitExp[g]) totPriceExpSold += plan.unitExp[g];
         if (avgCost > 0) { totPaidSold += avgCost; if (net < avgCost) { totLossBoxes++; totLossGold += (avgCost - net); } }
         if (DBG && DBG.ecoHealth) { const eh = DBG.ecoHealth; if (lot.x !== null) { const dmL = distMult(ddLot); eh.distMultSum += dmL; eh.distMultCnt++; if (dmL > eh.maxDistMult) eh.maxDistMult = dmL; if (ddLot <= 28) eh.localTradeCnt++; } if (p.fac !== sh.fac) eh.crossFacGold += net; else eh.sameFacGold += net; if (p.gold < 100) eh.lowCashSales++; }
-        lot.q--; sh.cargo[g]--; sold++; gross += net; feeSum += fee;
+        lot.q--; sh.cargo[g]--; sold++; feeSum += fee;
       }
     }
+    if (debtGross > 0) logTx(p.name, sh.name, "Вексель за " + GOODS[g].name + " (" + debtGross + "з)");
     totSold += sold; totGross += gross;
     const kept = lots.filter(l => l.q > 0 && l.x !== null);
     if (sh.cargoOrigin) { if (kept.length) sh.cargoOrigin[g] = kept; else delete sh.cargoOrigin[g]; }
@@ -3777,6 +3783,7 @@ const loadTraderCargo = (sh, p, dst, freeFromHome = false) => {
       }
       if (bought > 0) {
         loadedAny = true;
+        if (!freeFromHome && paidSum > 0) p.dayMarketRev = (p.dayMarketRev || 0) + Math.max(1, Math.round(paidSum * 0.12));
         if (!freeFromHome && pWasPoor && paidSum > 0 && DBG && DBG.ecoHealth) { DBG.ecoHealth.reviveBuys++; DBG.ecoHealth.reviveGold += paidSum; }
         if (DBG) { DBG.stats.tradeBoxesLoaded += bought; if (!freeFromHome && paidSum > 0) dbgRecordTrade(sh.fac, p.fac, paidSum, it.k, bought, false, 0); }
         if (!freeFromHome) logTx(sh.name, p.name, "Закупка " + bought + " " + GOODS[it.k].name + " (" + paidSum + "з)");
@@ -3828,27 +3835,30 @@ function getPortNextGoal(p) {
   if (hasB("shipyard")) return fmt("Торговец / Флот", cG(170) + TRD_FLOAT, cG(100), 0);
   return fmt("Стража / рабочие", cG(220), 0, 0);
 }
-function investInPort(p, amt) {
-  amt = Math.round(amt);
-  if (!p || p.razed || p.fac === "cursed" || isHostile(p.fac) || amt <= 0 || W.gold < amt || (p.debtToPlayer || 0) > 0) return;
-  payPort(p, amt, "Инвестиция");
-  addEcoEffort(p.fac, amt, true);
-  p.invested = (p.invested || 0) + amt;
-  let unlocked = false;
-  if (!p.benefactor && p.invested >= BENEFACTOR_REQ) {
-    p.benefactor = true; p.tradeProfit = 0; p.divPending = 0; p.tradeProfitRem = 0; p.divDay = W.day; unlocked = true;
-    if (p.fac !== "player") chRel(p.fac, 25);
-  }
+function buyPortShare(p) {
+  if (!p || p.razed || p.fac === "cursed" || isHostile(p.fac) || portShares(p) >= 5) return;
+  const pr = portSharePrice(p);
+  if (W.gold < pr) return;
+  payPort(p, pr, "Покупка пая (10%)");
+  addEcoEffort(p.fac, pr, true);
+  p.shares = portShares(p) + 1; p.invested = (p.invested || 0) + pr;
+  if (p.shares >= 3) p.benefactor = true;
+  if (p.shares === 1 && p.fac !== "player") chRel(p.fac, 8);
+  if (p.shares === 3 && p.fac !== "player") chRel(p.fac, 18);
   runPortEcoStep(p, false);
-  runPortEcoStep(p, false);
-  if (unlocked) {
-    Sound.fanfare(true);
-    showB("Статус «Благодетель» в " + p.name + "! Скидки и 25% торг. прибыли. Сейчас: " + p.status);
-  } else {
-    Sound.gold();
-    showB("Вложено " + amt + "з в " + p.name + ". Сейчас: " + p.status);
+  Sound.fanfare(p.shares === 3);
+  showB("Куплен пай (10%) в " + p.name + "! Ваша доля: " + (p.shares * 10) + "% прибыли");
+}
+function sellPortShare(p) {
+  if (!p || p.razed || isHostile(p.fac) || portShares(p) <= 0) return;
+  const sp = Math.round(portSharePrice(p) * 0.85);
+  if (p.gold - sp < 220) { showB("В казне " + p.name + " мало золота для выкупа пая"); return; }
+  if (portPayPlayer(p, sp, "Продажа пая (10%)")) {
+    p.shares = Math.max(0, portShares(p) - 1); p.benefactor = p.shares >= 3;
+    Sound.gold(); showB("Пай продан за " + sp + "з. Ваша доля: " + (p.shares * 10) + "%");
   }
 }
+
 const descIt = it => {
   const a = []; if(it.atk) a.push("Атака +"+it.atk); if(it.arm) a.push("Броня +"+it.arm); if(it.hp) a.push("HP +"+it.hp);
   if(it.mp) a.push("Мана +"+it.mp); if(it.spd) a.push("Скорость +"+it.spd); if(it.rng) a.push("Дальность +"+it.rng);
@@ -3962,9 +3972,19 @@ function genQuests(p) {
     return sum + Math.min(spare, Math.round(sum * 0.22));
   };
   const defHere = realNeedOf(p);
-  if (defHere && p.gold >= 220) {
+  if (defHere && (p.gold >= 220 || portCreditCap(p) - Math.floor(p.debtToPlayer || 0) >= 120)) {
     const q = 2 + Math.floor(Math.random() * 2), est = estPayout(p, defHere, q, { x: p.x + 80, y: p.y });
-    qs.push({ id:W.nid++, type:"del", to:p.id, good:defHere, qty:q, urgent:true, rew:est, txt:"Доставить: "+GOODS[defHere].name+" × "+q+" → "+p.name });
+    qs.push({ id:W.nid++, type:"del", to:p.id, good:defHere, qty:q, urgent:true, rew:est, txt:"Доставить (свой товар): "+GOODS[defHere].name+" × "+q+" → "+p.name });
+  }
+  const frDests = W.ports.filter(x => x.id!==p.id && !x.razed && !isWar(p.fac,x.fac) && x.fac!=="cursed");
+  const frGoods = GIDS.filter(g => (p.stock[g]||0) >= 2 && (!p.need.includes(g) || (p.stock[g]||0) >= 6));
+  if (frDests.length && frGoods.length) {
+    const fd = frDests.slice().sort((a,b) => (realNeedOf(b)?1:0)-(realNeedOf(a)?1:0) || dist(p.x,p.y,b.x,b.y)-dist(p.x,p.y,a.x,a.y))[Math.floor(Math.random() * Math.min(2, frDests.length))];
+    const fn = realNeedOf(fd);
+    const fg = (fn && frGoods.includes(fn)) ? fn : (frGoods.find(g => (p.prod||[]).includes(g)) || frGoods[Math.floor(Math.random()*frGoods.length)]);
+    const fq = clamp(Math.min(p.stock[fg]||0, Math.floor(shMaxCg() * 0.4)), 2, 4);
+    const frew = Math.round((45 + dist(p.x,p.y,fd.x,fd.y)*0.75) * (fq / 2));
+    qs.push({ id:W.nid++, type:"freight", from:p.id, fromName:p.name, fromFac:p.fac, to:fd.id, toName:fd.name, good:fg, qty:fq, rew:frew, txt:"Фрахт (груз порта, 0з вложений): "+GOODS[fg].name+" × "+fq+" → "+fd.name });
   }
   const needyOther = W.ports.filter(x => x.id!==p.id && !x.razed && !isWar(p.fac,x.fac) && x.fac!=="cursed" && memP[x.id] && memP[x.id].visited && realNeedOf(x) && x.gold >= 260);
   if (needyOther.length) {
@@ -3979,8 +3999,31 @@ function genQuests(p) {
   W.quests = qs;
 }
 function checkDeliv(p, allowDebt = false) {
-  const q = W.actQ; if (!p || !q || q.type!=="del" || q.to!==p.id) return false;
-  if ((W.cargo[q.good]||0) < q.qty) return false;
+  const q = W.actQ; if (!p || !q || q.to!==p.id) return false;
+  if (q.type === "freight") {
+    const cashAvail = Math.max(0, Math.floor(p.gold) - 150);
+    const room = Math.max(0, portCreditCap(p) - Math.floor(p.debtToPlayer || 0));
+    const cashPay = Math.min(cashAvail, q.rew);
+    const debtAdd = Math.min(room, q.rew - cashPay);
+    if (cashPay + debtAdd <= 0) { showB("В казне "+p.name+" нет средств, а кредитный лимит исчерпан"); return false; }
+    if (cashPay > 0 && !portPayPlayer(p, cashPay, "Плата за фрахт")) return false;
+    if (debtAdd > 0) {
+      p.debtToPlayer = (p.debtToPlayer || 0) + debtAdd;
+      p.debtOrig = (p.debtOrig || 0) + debtAdd;
+      p.debtLastDay = W.day; p.debtWaitDays = 0;
+      logTx(p.name, W.hero.name, "Вексель за фрахт ("+debtAdd+"з)");
+    }
+    for (let ui=0; ui<q.qty; ui++) unpackPortRes(p, q.good, true);
+    p.dayMarketRev = (p.dayMarketRev || 0) + Math.round((cashPay + debtAdd) * 0.25);
+    if (W.member && p.fac===W.member) addMerit("supply", 35, "Фрахт: "+p.name);
+    if (W.trade) { W.trade.contracts++; W.trade.turnover += (cashPay + debtAdd); W.trade.profit += (cashPay + debtAdd); }
+    addXp(55); chRel(p.fac, 8); W.stats.q++; W.actQ=null;
+    Sound.gold();
+    showB("Фрахт доставлен: +"+cashPay+"з"+(debtAdd>0?" + вексель "+debtAdd+"з":""));
+    updateHUD();
+    return true;
+  }
+  if (q.type!=="del" || (W.cargo[q.good]||0) < q.qty) return false;
   const mktVal = calcLotSell(p, q.good, p.stock[q.good] || 0, W.cargo[q.good] || 0, q.qty);
   const cashAvail = Math.max(0, Math.floor(p.gold));
   if (cashAvail < mktVal && !allowDebt) {
@@ -4000,6 +4043,7 @@ function checkDeliv(p, allowDebt = false) {
   }
   applyLotSell(p, q.good, q.qty);
   for (let ui=0; ui<q.qty; ui++) unpackPortRes(p, q.good, true);
+  p.dayMarketRev = (p.dayMarketRev || 0) + Math.round((cashPay + debtAdd) * 0.15);
   W.cargo[q.good]-=q.qty; if(W.cargo[q.good]<=0) delete W.cargo[q.good];
   if(W.member && p.fac===W.member) addMerit("supply", 40, "Поставка: "+p.name);
   if(W.trade) { W.trade.contracts++; W.trade.turnover += cashPay; W.trade.profit += bonus; }
@@ -4044,7 +4088,7 @@ function buildWorld(seed=null) {
       }
   };
   cam.free = false;
-  W = { seed:sd, nid:1, time:0, day:1, tiles, biomes, exp, fogA, seenTiles:new Uint8Array(SW*SH), fogMem:{ports:{},bldgs:{},rigs:{},chests:{},dungs:{}}, ports:[], rubbles:[], chests:[], crates:[], ai:[], units:[], peons:[], mons:[], dragon:null, quests:[], actQ:null, maps:[], wp:null, member:null, payDay:0, rel:{}, bnt:{}, wars:{}, hero:null, ship:null, hasShip:false, escort:null, escortMode:"guard", deck:null, dungeons:[], dung:null, crew:[], inv:[], cargo:{}, cargoOrigin:{}, eq:{weapon:null,armor:null,off:null,trinket:null}, gold:240, homePortId:0, burned:0, worldGold0:0, ledger:[], priceBook:{}, facMem:{}, guildPhase:"peace", guildSchemeT:0, guildLastP:0, guildLastDay:0, guildStageTargets:{alliance:null,horde:null}, oilRigs:[], wildMines:[], memT:0, stats:{cap:0,sunk:0,q:0} };
+  W = { seed:sd, nid:1, time:0, day:1, tiles, biomes, exp, fogA, seenTiles:new Uint8Array(SW*SH), fogMem:{ports:{},bldgs:{},rigs:{},chests:{},dungs:{}}, ports:[], rubbles:[], chests:[], crates:[], ai:[], units:[], peons:[], mons:[], dragon:null, quests:[], actQ:null, maps:[], wp:null, member:null, payDay:0, holdBills:false, rel:{}, bnt:{}, wars:{}, hero:null, ship:null, hasShip:false, escort:null, escortMode:"guard", deck:null, dungeons:[], dung:null, crew:[], inv:[], cargo:{}, cargoOrigin:{}, eq:{weapon:null,armor:null,off:null,trinket:null}, gold:240, homePortId:0, burned:0, worldGold0:0, ledger:[], priceBook:{}, facMem:{}, guildPhase:"peace", guildSchemeT:0, guildLastP:0, guildLastDay:0, guildStageTargets:{alliance:null,horde:null}, oilRigs:[], wildMines:[], memT:0, stats:{cap:0,sunk:0,q:0} };
   W.wars = { "alliance:horde":1, "alliance:cursed":1, "horde:cursed":1 };
   W.facAI = {}; MFACS.forEach(f=>{ W.facAI[f] = { goal:null, ops:[], dangerZones:[], distressPortId:null, t:0 }; });
   for (const pt of PORTS_TPL) island(pt.x, pt.y, 20, pt.bio);
@@ -4133,7 +4177,7 @@ function buildWorld(seed=null) {
     }
     const thMh = facBldgMaxHp(pt.fac, "townhall");
     const bldgs = [ { kind:"townhall", x:pt.x-1, y:pt.y-1, done:true, prog:1, hp:thMh, maxHp:thMh } ];
-    const port = { id:idx+1, name:pt.name, fac:pt.fac, bio:pt.bio, x:pt.x, y:pt.y, dockX:dk.wx, dockY:dk.wy, shoreX:dk.sx, shoreY:dk.sy, prod:pt.prod.slice(), need:pt.need.slice(), stock, gHp:220, gMax:220, cd:0, shop, siege:0, threat:0, seaThreat:0, landThreat:0, threatX:dk.sx, threatY:dk.sy, thrScanT:0, hasLight, gold:rp?rp.gold:(pt.fac==="cursed"?600:1000), wood:rp?rp.wood:(pt.fac==="guild"?320:400), oil:rp?rp.oil:0, tier:1, ecoRole:rp?rp.key:"balanced", ecoRoleName:rp?rp.name:"Сбалансированный", mine, mines:[mine, mine2], bldgs, ecoT:0, craftT:0, status:"Начало развития", invested:0, benefactor:false, tradeProfit:0, divPending:0, tradeProfitRem:0, divDay:1, divPaid:0, style:pt.fac==="guild"?(rng()<0.75?"mercantile":"fortress"):["mercantile","fortress","raider"][(idx+Math.floor(rng()*3))%3], angOff:+(rng()*6.28).toFixed(2) };
+    const port = { id:idx+1, name:pt.name, fac:pt.fac, bio:pt.bio, x:pt.x, y:pt.y, dockX:dk.wx, dockY:dk.wy, shoreX:dk.sx, shoreY:dk.sy, prod:pt.prod.slice(), need:pt.need.slice(), stock, gHp:220, gMax:220, cd:0, shop, siege:0, threat:0, seaThreat:0, landThreat:0, threatX:dk.sx, threatY:dk.sy, thrScanT:0, hasLight, gold:rp?rp.gold:(pt.fac==="cursed"?600:1000), wood:rp?rp.wood:(pt.fac==="guild"?320:400), oil:rp?rp.oil:0, tier:1, ecoRole:rp?rp.key:"balanced", ecoRoleName:rp?rp.name:"Сбалансированный", mine, mines:[mine, mine2], bldgs, ecoT:0, craftT:0, status:"Начало развития", invested:0, benefactor:false, shares:0, dayTradeRev:0, dayMarketRev:0, dayServiceRev:0, dayMineRev:0, lastDayProfit:0, lastDayDiv:0, tradeProfit:0, divPending:0, tradeProfitRem:0, divDay:1, divPaid:0, style:pt.fac==="guild"?(rng()<0.75?"mercantile":"fortress"):["mercantile","fortress","raider"][(idx+Math.floor(rng()*3))%3], angOff:+(rng()*6.28).toFixed(2) };
     W.ports.push(port);
     if (pt.fac !== "cursed") {
       rebuildSolidGrid();
@@ -4273,7 +4317,7 @@ function useSk3() {
   Sound.spell(); const tx=ms.wx/TILE, ty=ms.wy/TILE, td=clamp(dist(h.x,h.y,tx,ty),1,8.5), a=Math.atan2(ty-h.y,tx-h.x); projs.push({kind:"fireball",own:"player",sx:h.x,sy:h.y,x:h.x,y:h.y,tx:h.x+Math.cos(a)*td,ty:h.y+Math.sin(a)*td,td,ah:24,spd:8.5,dmg:Math.round(h.atk*2.3),spl:2.2});
 }
 function useHeal() {
-  showB("Лечение и ремонт доступны только в своих портах или у Гномов");
+  showB("Лечение и ремонт доступны в дружественных портах или где у вас есть пай");
 }
 function dmgUnit(u, d) {
   if (!isHostile(u.fac)) { chRel(u.fac,-35); W.bnt[u.fac]=(W.bnt[u.fac]||0)+90; showN("Нападение на отряд: "+FACS[u.fac].name); }
@@ -4387,7 +4431,7 @@ function dmgOilRig(rg, d, aFac) {
 }
 function dmgBuilding(p, b, d, aFac) {
   if (!p || !b || p.razed) return;
-  if (aFac==="player") { if(p.benefactor){ p.benefactor=false; p.divPending=0; p.tradeProfitRem=0; p.tradeProfit=0; } defaultPortDebt(p); if(!isHostile(p.fac)){ chRel(p.fac,-45); W.bnt[p.fac]=(W.bnt[p.fac]||0)+200; showN("Нападение на постройку: "+p.name); } }
+  if (aFac==="player") { p.shares=0; if(p.benefactor){ p.benefactor=false; p.divPending=0; p.tradeProfitRem=0; p.tradeProfit=0; } defaultPortDebt(p); if(!isHostile(p.fac)){ chRel(p.fac,-45); W.bnt[p.fac]=(W.bnt[p.fac]||0)+200; showN("Нападение на постройку: "+p.name); } }
   if (b.maxHp===undefined) { b.maxHp=BLDG_HP[b.kind]||600; b.hp=b.maxHp; }
   const bPre = Math.max(0, b.hp); b.hp -= d; addWarEffort(aFac, p.fac, "sabot", Math.min(bPre, d)*1.2 + (b.hp<=0?90:0)); p.siege = 30;
   const isCoastH = b.kind==="shipyard" || dist(b.x+1,b.y+1,p.shoreX,p.shoreY)<9 || W.ai.some(s=>isWar(p.fac,s.fac)&&dist(s.x,s.y,b.x+1,b.y+1)<13) || (isHostile(p.fac)&&W.hero.onShip&&dist(W.ship.x,W.ship.y,b.x+1,b.y+1)<13);
@@ -4421,7 +4465,7 @@ function dmgBuilding(p, b, d, aFac) {
           else { W.chests.push({ id:W.nid++, x:p.x+0.5, y:p.y+0.5, open:false, gold:0, relic:true, relicItems:lootR }); }
         }
       }
-      if (W.facAI) MFACS.forEach(f=>{ const ai=W.facAI[f]; if(!ai) return; ai.ops.filter(o=>o.tgtId===p.id).forEach(o=>{ if(DBG&&DBG.opsStats[f]) DBG.opsStats[f].portsRazed++; closeFacOp(f,o,"razed"); }); }); p.benefactor=false; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; p.status="Разрушен"; W.stats.cap += aFac==="player"?1:0; if(DBG){ DBG.stats.portsRazed++; dbgMile(aFac||old, "Поселение стёрто: "+p.name+" ("+FACS[old].name+")"+(aFac?" <- "+FACS[aFac].name:""), p.x, p.y); dbgLog("port_raze", old, p.id, p.x, p.y, "Поселение полностью стёрто: "+p.name+" ("+FACS[old].name+")"); }
+      if (W.facAI) MFACS.forEach(f=>{ const ai=W.facAI[f]; if(!ai) return; ai.ops.filter(o=>o.tgtId===p.id).forEach(o=>{ if(DBG&&DBG.opsStats[f]) DBG.opsStats[f].portsRazed++; closeFacOp(f,o,"razed"); }); }); p.shares=0; p.benefactor=false; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; p.status="Разрушен"; W.stats.cap += aFac==="player"?1:0; if(DBG){ DBG.stats.portsRazed++; dbgMile(aFac||old, "Поселение стёрто: "+p.name+" ("+FACS[old].name+")"+(aFac?" <- "+FACS[aFac].name:""), p.x, p.y); dbgLog("port_raze", old, p.id, p.x, p.y, "Поселение полностью стёрто: "+p.name+" ("+FACS[old].name+")"); }
       W.ai.forEach(sh=>{ if(sh.homeId===p.id){ const alt=W.ports.find(x=>x.fac===old&&!x.razed); if(alt){ sh.homeId=alt.id; sh.tid=alt.id; } else { sh.fac="cursed"; sh.homeId=null; } } });
       showN("Поселение «"+p.name+"» полностью разрушено!"); bakeWm();
     }
@@ -4920,14 +4964,15 @@ function renderDung(now) {
 }
 function rescue(why) {
   const sf = W.ports.filter(p=>!p.razed&&!isHostile(p.fac)).sort((a,b)=>dist(a.x,a.y,W.ship.x,W.ship.y)-dist(b.x,b.y,W.ship.x,W.ship.y))[0] || W.ports[0];
-  const loss = Math.floor(W.gold*0.25); W.gold-=loss; sf.gold+=loss; if(W.hero.carryAmt>0){ sf.gold+=W.hero.carryAmt; W.hero.carryAmt=0; } W.hero.carry=null; if(loss>0) logTx(W.hero.name,sf.name,"Спасение ("+loss+"з)"); for(const [g,q] of Object.entries(W.cargo)) sf.stock[g]=(sf.stock[g]||0)+q; W.cargo={}; W.cargoOrigin={};
+  const loss = Math.floor(W.gold*0.10); W.gold-=loss; sf.gold+=loss; if(W.hero.carryAmt>0){ sf.gold+=W.hero.carryAmt; W.hero.carryAmt=0; } W.hero.carry=null; if(loss>0) logTx(W.hero.name,sf.name,"Спасение ("+loss+"з)"); for(const [g,q] of Object.entries(W.cargo)) sf.stock[g]=(sf.stock[g]||0)+q; W.cargo={}; W.cargoOrigin={}; if(W.actQ&&W.actQ.type==="freight"&&(why.includes("потоплен")||why.includes("абордаж"))){ chRel(W.actQ.fromFac,-10); W.actQ=null; }
   cam.free = false; W.ship.wp = null; W.ship.seaPath = null;
   const rsw=findFreeShipWater(sf.dockX,sf.dockY); W.ship.x=rsw.x+0.5; W.ship.y=rsw.y+0.5; W.ship.spd=0; W.ship.hp=Math.round(shMaxHp()*0.7); if(W.escort&&!isWtr(Math.floor(W.escort.x),Math.floor(W.escort.y))){ const esw=findFreeShipWater(sf.dockX,sf.dockY); W.escort.x=esw.x+0.5; W.escort.y=esw.y+0.5; }
   if (W.hasShip) { W.hero.onShip=true; W.hero.x=W.ship.x; W.hero.y=W.ship.y; W.hero.wp=null; W.hero.path=[]; centerCam(W.ship.x*TILE,W.ship.y*TILE); }
   else { const sp=findFreeTile(sf.x,sf.y+3,-1); W.hero.onShip=false; W.hero.txi=sp.x; W.hero.tyi=sp.y; W.hero.x=sp.x+0.5; W.hero.y=sp.y+0.5; W.hero.wp=null; W.hero.path=[]; centerCam(W.hero.x*TILE,W.hero.y*TILE); }
   W.hero.hp=Math.round(W.hero.maxHp*0.8); W.hero.mp=W.hero.maxMp;
   W.lastPlAttacker = null; if (W.escort) { W.escort.lastAttacker = null; W.escort.seaPath = null; }
-  showB(why+". Вы в порту "+sf.name+" (-"+loss+" зол.)");
+  const safeCap = allDebtTotal() > 0 || W.ports.some(x => portShares(x) > 0);
+  showB(why+". Вы в порту "+sf.name+" (-"+loss+" наличн."+(safeCap?", вексели и паи целы":"")+")");
 }
 function nearShore(x, y) {
   const bx=Math.floor(x), by=Math.floor(y);
@@ -5308,7 +5353,7 @@ function settleTraderAtDock(sh, p) {
         sh.gold -= prof; p.gold += prof;
         const salv = Math.min(prof, Math.floor(sh.salvageHold || 0)); sh.salvageHold = Math.max(0, (sh.salvageHold || 0) - salv);
         const pureProf = prof - salv, netDiv = Math.max(0, pureProf - (sh.freeCost || 0)); sh.freeCost = 0; if (pureProf > 0) addEcoEffort(p.fac, pureProf, false);
-        if (p.benefactor && netDiv > 0) creditBenefactorProfit(p, netDiv);
+        if (netDiv > 0) creditBenefactorProfit(p, netDiv);
         if (DBG && pureProf > 0) { DBG.stats.tradeProfit += pureProf; DBG.stats.tradeVoyages++; if (pureProf > DBG.stats.tradeMaxProfit) DBG.stats.tradeMaxProfit = pureProf; if (DBG.byFac[p.fac]) { DBG.byFac[p.fac].tradeProfit += pureProf; DBG.byFac[p.fac].voyages++; } const atWarNow = MFACS.some(mf => mf !== p.fac && isWar(p.fac, mf)); if (atWarNow) DBG.eco.tradeWar[p.fac] = (DBG.eco.tradeWar[p.fac] || 0) + pureProf; else DBG.eco.tradePeace[p.fac] = (DBG.eco.tradePeace[p.fac] || 0) + pureProf; DBG.byPort[p.id] = (DBG.byPort[p.id] || { mined:0, trade:0, voyages:0 }); DBG.byPort[p.id].trade += pureProf; DBG.byPort[p.id].voyages++; }
         if (pureProf > 0) logTx(sh.name, p.name, "Торг. прибыль (" + pureProf + "з)");
         if (salv > 0) logTx(sh.name, p.name, "Спасено в море (" + salv + "з)");
@@ -6482,7 +6527,7 @@ function runPortEcoStep(p, withCraft = true) {
       if (hasB("farm") && (p.stock.grain||0)<16) { p.stock.grain=(p.stock.grain||0)+1; dbgEcoProd("grain",1); }
       if (hasB("smith") && (p.stock.iron||0)>=1) { p.stock.iron--; dbgEcoCons("iron",1); p.stock.powder=Math.min(34,(p.stock.powder||0)+2); dbgEcoProd("powder",2); }
       if (hasB("farm") && (p.stock.grain||0)>=5) { p.stock.grain--; dbgEcoCons("grain",1); if(isDw||p.bio===B_TROP||p.prod.includes("rum")) { p.stock.rum=Math.min(34,(p.stock.rum||0)+1); dbgEcoProd("rum",1); } else { p.stock.cloth=Math.min(34,(p.stock.cloth||0)+1); dbgEcoProd("cloth",1); } }
-      if (p.prod.includes("spice") && (p.stock.spice||0)<24) { p.stock.spice=Math.min(34,(p.stock.spice||0)+1); dbgEcoProd("spice",1); }
+      if ((p.prod.includes("spice") || p.bio===B_TROP) && (p.stock.spice||0)<24) { p.stock.spice=Math.min(34,(p.stock.spice||0)+1); dbgEcoProd("spice",1); }
       if (p.prod.includes("rum") && !hasB("farm") && (p.stock.rum||0)<18) { p.stock.rum=Math.min(34,(p.stock.rum||0)+1); dbgEcoProd("rum",1); }
       if (p.prod.includes("cloth") && !hasB("farm") && (p.stock.cloth||0)<18) { p.stock.cloth=Math.min(34,(p.stock.cloth||0)+1); dbgEcoProd("cloth",1); }
       p.noPowder = (p.stock.powder||0) <= 0;
@@ -6624,7 +6669,7 @@ function sim(dt) {
   W.time += dt; dTime += dt / 160;
   if (dTime >= 1) {
     dTime -= 1; W.day++;
-    let totalDiv = 0, divCnt = 0;
+    let totalDiv = 0, totalDivBill = 0, divCnt = 0;
     for (const p of W.ports) {
       const farms = p.bldgs.filter(b=>b.kind==="farm"&&b.done).length;
       if (farms>0) { const gAdd = farms*(p.fac==="alliance"?4:3); p.stock.grain = Math.min(36, (p.stock.grain||0) + gAdd); dbgEcoProd("grain", gAdd); }
@@ -6644,14 +6689,37 @@ function sim(dt) {
         if (ef) { if (p.starving) ef.starveDays++; if (p.prosper) ef.prosperDays++; }
       }
       p.gHp = Math.min(p.gMax, p.gHp + (p.starving ? 5 : 20));
-      if (p.benefactor && !p.razed && !isHostile(p.fac) && W.day > (p.divDay || 0)) {
-        const due = Math.floor(p.divPending || 0);
-        if (due > 0 && p.gold > 0) {
-          const paid = Math.min(Math.floor(p.gold), due);
-          if (paid > 0 && portPayPlayer(p, paid, "Дивиденды благодетелю")) {
-            p.divPending = Math.max(0, (p.divPending || 0) - paid);
-            p.divPaid = (p.divPaid || 0) + paid;
-            p.divDay = W.day; totalDiv += paid; divCnt++;
+      if (!p.razed && p.fac !== "cursed") {
+        const opProf = Math.round((p.dayTradeRev || 0) + (p.dayMarketRev || 0) + (p.dayServiceRev || 0) + (p.dayMineRev || 0) * 0.35);
+        p.lastDayProfit = opProf; p.lastDayDiv = 0;
+        p.dayTradeRev = 0; p.dayMarketRev = 0; p.dayServiceRev = 0; p.dayMineRev = 0;
+        const shN = portShares(p);
+        if (shN > 0 && !isHostile(p.fac) && W.day > (p.divDay || 0)) {
+          const newDiv = (!p.starving && p.siege <= 0 && opProf > 0) ? Math.floor(opProf * shN * 0.10) : 0;
+          const due = newDiv + Math.floor(p.divPending || 0);
+          if (!p.starving && p.siege <= 0 && due > 0) {
+            const avail = Math.max(0, Math.floor(p.gold) - 300);
+            const cashPaid = Math.min(avail, due);
+            let paidOk = cashPaid;
+            if (cashPaid > 0 && !portPayPlayer(p, cashPaid, "Дивиденды (" + (shN * 10) + "%)")) paidOk = 0;
+            const remDue = due - paidOk;
+            const room = Math.max(0, portCreditCap(p) - Math.floor(p.debtToPlayer || 0));
+            const billPaid = Math.min(room, remDue);
+            if (billPaid > 0) {
+              p.debtToPlayer = (p.debtToPlayer || 0) + billPaid;
+              p.debtOrig = (p.debtOrig || 0) + billPaid;
+              p.debtLastDay = W.day; p.debtWaitDays = 0;
+              logTx(p.name, W.hero.name, "Дивиденды векселем (" + billPaid + "з)");
+            }
+            const totPaid = paidOk + billPaid;
+            p.divPending = Math.max(0, due - totPaid);
+            if (totPaid > 0) {
+              p.divPaid = (p.divPaid || 0) + totPaid;
+              p.lastDayDiv = totPaid; p.divDay = W.day;
+              totalDiv += paidOk; totalDivBill += billPaid; divCnt++;
+            }
+          } else if (due > 0) {
+            p.divPending = due;
           }
         }
       }
@@ -6668,7 +6736,7 @@ function sim(dt) {
 
     let totalDebt = 0, debtCnt = 0;
     for (const p of W.ports) { const dp = payPortDebt(p); if (dp > 0) { totalDebt += dp; debtCnt++; } }
-    if (totalDiv > 0 || totalDebt > 0) { Sound.gold(); showN("День " + W.day + ": " + [totalDiv>0?"дивиденды +"+totalDiv+"з ("+divCnt+")":"", totalDebt>0?"векселя +"+totalDebt+"з ("+debtCnt+")":""].filter(Boolean).join(", ")); }
+    if (totalDiv > 0 || totalDivBill > 0 || totalDebt > 0) { Sound.gold(); showN("День " + W.day + ": " + [divCnt>0?"дивиденды +"+totalDiv+"з"+(totalDivBill>0?" + "+totalDivBill+"з векс.":"")+" ("+divCnt+")":"", totalDebt>0?"погаш. векс. +"+totalDebt+"з ("+debtCnt+")":""].filter(Boolean).join(", ")); }
     else showN("День " + W.day + ": фермы собрали урожай");
   }
   W.auraT = (W.auraT || 0) + dt;
@@ -6939,7 +7007,7 @@ function sim(dt) {
               const m1 = claimed[0] || {x:findNearLand(sx.x+7,sx.y-5).x,y:findNearLand(sx.x+7,sx.y-5).y,gold:0,busy:0,ironAcc:0};
               const npMines = claimed.length ? claimed : [m1];
               const bchD=findQuietBeach(sx.x,sx.y,null), dk={x:Math.floor(bchD.wx),y:Math.floor(bchD.wy)}, th={kind:"townhall",x:placed.bx,y:placed.by,done:false,prog:0.05,hp:180,maxHp:1200};
-              const np={id:W.nid++,name:genOutpostName(pn.fac),fac:pn.fac,bio:bAt(sx.x,sx.y),x:sx.x,y:sx.y,dockX:dk.x,dockY:dk.y,shoreX:bchD.sx,shoreY:bchD.sy,prod:["wood","iron"],need:["grain","powder"],stock:{grain:2,wood:2,iron:2,rum:0,spice:0,powder:0,oil:0,cloth:0},gHp:220,gMax:220,cd:0,shop:[],siege:0,threat:0,seaThreat:0,landThreat:0,threatX:bchD.sx,threatY:bchD.sy,thrScanT:0,hasLight:false,gold:Math.round(pn.colGold||0),wood:pn.colWood||240,oil:0,tier:1,razed:false,mine:m1,mines:npMines,bldgs:[th],ecoT:0,craftT:0,status:"Стройка ратуши",invested:0,benefactor:false,tradeProfit:0,divPending:0,tradeProfitRem:0,divDay:W.day,divPaid:0,style:pn.fac==="guild"?"mercantile":["mercantile","raider","fortress"][Math.floor(Math.random()*3)],angOff:+(Math.random()*6.28).toFixed(2)};
+              const np={id:W.nid++,name:genOutpostName(pn.fac),fac:pn.fac,bio:bAt(sx.x,sx.y),x:sx.x,y:sx.y,dockX:dk.x,dockY:dk.y,shoreX:bchD.sx,shoreY:bchD.sy,prod:bAt(sx.x,sx.y)===B_TROP?["wood","spice"]:["wood","iron"],need:["grain","powder"],stock:{grain:2,wood:2,iron:2,rum:0,spice:0,powder:0,oil:0,cloth:0},gHp:220,gMax:220,cd:0,shop:[],siege:0,threat:0,seaThreat:0,landThreat:0,threatX:bchD.sx,threatY:bchD.sy,thrScanT:0,hasLight:false,gold:Math.round(pn.colGold||0),wood:pn.colWood||240,oil:0,tier:1,razed:false,mine:m1,mines:npMines,bldgs:[th],ecoT:0,craftT:0,status:"Стройка ратуши",invested:0,benefactor:false,shares:0,dayTradeRev:0,dayMarketRev:0,dayServiceRev:0,dayMineRev:0,lastDayProfit:0,lastDayDiv:0,tradeProfit:0,divPending:0,tradeProfitRem:0,divDay:W.day,divPaid:0,style:pn.fac==="guild"?"mercantile":["mercantile","raider","fortress"][Math.floor(Math.random()*3)],angOff:+(Math.random()*6.28).toFixed(2)};
               pn.colGold=0; pn.colWood=0; pn.colWait=0;
               W.ports.push(np); rebuildSolidGrid();
               const eject=(e,id)=>{ if(e.x>=placed.bx&&e.x<placed.bx+3&&e.y>=placed.by&&e.y<placed.by+3){ const sp=findFreeTile(Math.floor(e.x),Math.floor(e.y),id); e.x=sp.x+0.5; e.y=sp.y+0.5; if(Number.isInteger(e.txi)){ e.txi=sp.x; e.tyi=sp.y; } e.path=[]; } };
@@ -7040,7 +7108,7 @@ function sim(dt) {
         if(stepOnGrid(pn,p.mine.x+0.2,p.mine.y+0.5,1.85,dt,(x,y)=>dist(x,y,p.mine.x+0.2,p.mine.y+0.2)<2.6)) { pn.st="mine"; pn.t=1.4; p.mine.busy++; pn.path=[]; }
       }
       else if (pn.st==="mine") { pn.t-=dt; if(pn.t<=0) { const tk=Math.min(MINE_BAG,p.mine.gold); if(DBG&&(pn.carryAmt||0)>0) dbgGTrace("MINE_OVW p"+pn.id+" port="+p.name+" prev="+pn.carryAmt+" tk="+tk); p.mine.gold-=tk; p.mine.busy=Math.max(0,p.mine.busy-1); pn.carryAmt=(pn.carryAmt||0)+tk; pn.carry=pn.carryAmt>0?"gold":null; pn.st="ret"; pn.path=[]; const ex=spawnAroundBldg({kind:"mine",x:p.mine.x-1,y:p.mine.y-1},p.mine.x,p.mine.y+1,pn.id); pn.x=ex.x+0.5; pn.y=ex.y+0.5; pn.txi=ex.x; pn.tyi=ex.y; p.mine.ironAcc=(p.mine.ironAcc||0)+1; if(p.mine.ironAcc>=5){ p.mine.ironAcc=0; p.stock.iron=Math.min(34,(p.stock.iron||0)+1); dbgEcoProd("iron",1); } } }
-      else { if(stepOnGrid(pn,hall.x+1,hall.y+2,1.80,dt,(x,y)=>isAdjToBldg({x,y},hall))) { if(pn.carryAmt>0){ p.gold+=pn.carryAmt; addEcoEffort(p.fac, pn.carryAmt, false); if(DBG){ DBG.stats.minedGold+=pn.carryAmt; if(DBG.byFac[p.fac]) DBG.byFac[p.fac].minedGold+=pn.carryAmt; DBG.byPort[p.id]=(DBG.byPort[p.id]||{mined:0,trade:0,voyages:0}); DBG.byPort[p.id].mined+=pn.carryAmt; } logTx("Шахта",p.name,"Добыто ("+pn.carryAmt+"з)"); if(nearV) addFlt(p.x*TILE,p.y*TILE-56,"+"+pn.carryAmt+" зол.","#ffd94a"); } pn.carryAmt=0; pn.carry=null; pn.st="go"; pn.path=[]; } }
+      else { if(stepOnGrid(pn,hall.x+1,hall.y+2,1.80,dt,(x,y)=>isAdjToBldg({x,y},hall))) { if(pn.carryAmt>0){ p.gold+=pn.carryAmt; p.dayMineRev=(p.dayMineRev||0)+pn.carryAmt; addEcoEffort(p.fac, pn.carryAmt, false); if(DBG){ DBG.stats.minedGold+=pn.carryAmt; if(DBG.byFac[p.fac]) DBG.byFac[p.fac].minedGold+=pn.carryAmt; DBG.byPort[p.id]=(DBG.byPort[p.id]||{mined:0,trade:0,voyages:0}); DBG.byPort[p.id].mined+=pn.carryAmt; } logTx("Шахта",p.name,"Добыто ("+pn.carryAmt+"з)"); if(nearV) addFlt(p.x*TILE,p.y*TILE-56,"+"+pn.carryAmt+" зол.","#ffd94a"); } pn.carryAmt=0; pn.carry=null; pn.st="go"; pn.path=[]; } }
     } else {
       if (pn.st==="go") {
         if (!pn.tx || tAt(pn.tx,pn.ty)!==T_FOREST) {
@@ -8362,7 +8430,10 @@ function renderPort() {
   const fSprNm = FACS[p.fac] ? FACS[p.fac].spr : "human";
   const crestCv = Sprites[fSprNm] && Sprites[fSprNm].b ? (Sprites[fSprNm].b.castle || Sprites[fSprNm].b.townhall) : null;
   document.getElementById("sp-title").innerHTML = (crestCv ? "<img class='sp-crest' src='"+crestCv.toDataURL()+"' alt=''>" : "") + p.name;
-  document.getElementById("sp-sub").innerHTML = p.benefactor ? "★ Благодетель" : "";
+  const _shN = portShares(p), _fBill = facDebtTotal(p.fac), _subPts = [];
+  if (_shN > 0) _subPts.push("★ Доля в порту: " + (_shN * 10) + "%");
+  if (_fBill > 0) _subPts.push("Векселя фракции: " + _fBill + "з");
+  document.getElementById("sp-sub").innerHTML = _subPts.join(" · ");
   document.querySelectorAll("#sp-tabs .tab").forEach(b=>b.classList.toggle("on",b.dataset.t===curTab));
   const body=document.getElementById("sp-body"); body.innerHTML="";
   if (curTab==="market") {
@@ -8381,13 +8452,39 @@ function renderPort() {
       const lotsHere=own>0?getLots(W.cargoOrigin,g,own):[], farOrig=lotsHere.some(l=>l.x!==null&&dist(p.x,p.y,l.x,l.y)>28);
       const isAnyDef=(g==="grain"&&p.starving)||(g==="powder"&&p.noPowder)||(g==="wood"&&p.wood<220)||(g==="oil"&&p.oil<160)||(p.need&&p.need.includes(g));
       const bbNeed=portCashNeed(p,buy);
-      const bb=document.createElement("button"); bb.className="s-btn ok"; bb.innerHTML=bbNeed<buy?("Купить · "+portBtnLbl(p,buy)):"Купить 1"; bb.disabled=st<=0||W.gold<bbNeed||cgUsed()>=shMaxCg(); bb.onclick=()=>{ payPortDebtOff(p,buy,GOODS[g].name); addEcoEffort(p.fac,Math.round(buy*0.35),true); p.stock[g]--; W.cargo[g]=(W.cargo[g]||0)+1; pushCargoLot(W.cargoOrigin,g,1,p.x,p.y); Sound.gold(); renderPort(); updateHUD(); };
+      const bb=document.createElement("button"); bb.className="s-btn ok"; bb.innerHTML=bbNeed<buy?("Купить · "+portBtnLbl(p,buy)):"Купить 1"; bb.disabled=st<=0||W.gold<bbNeed||cgUsed()>=shMaxCg(); bb.onclick=()=>{ payPortDebtOff(p,buy,GOODS[g].name); p.dayMarketRev=(p.dayMarketRev||0)+Math.max(1,Math.round(buy*0.12)); addEcoEffort(p.fac,Math.round(buy*0.35),true); p.stock[g]--; W.cargo[g]=(W.cargo[g]||0)+1; pushCargoLot(W.cargoOrigin,g,1,p.x,p.y); Sound.gold(); renderPort(); updateHUD(); };
       let q5=0, c5=0; const maxB5=Math.min(5,st,shMaxCg()-cgUsed()); for(let i=0;i<maxB5;i++){ const u=pPriceAt(p,g,true,st-i); if(c5+u<=W.gold+facDebtTotal(p.fac)){ c5+=u; q5++; } else break; }
-      const b5=document.createElement("button"); b5.className="s-btn ok"; b5.style.marginLeft="4px"; b5.textContent="+"+Math.max(1,q5); b5.disabled=q5<=1; b5.onclick=()=>{ payPortDebtOff(p,c5,q5+" "+GOODS[g].name); addEcoEffort(p.fac,Math.round(c5*0.35),true); p.stock[g]-=q5; W.cargo[g]=(W.cargo[g]||0)+q5; pushCargoLot(W.cargoOrigin,g,q5,p.x,p.y); Sound.gold(); renderPort(); updateHUD(); };
+      const b5=document.createElement("button"); b5.className="s-btn ok"; b5.style.marginLeft="4px"; b5.textContent="+"+Math.max(1,q5); b5.disabled=q5<=1; b5.onclick=()=>{ payPortDebtOff(p,c5,q5+" "+GOODS[g].name); p.dayMarketRev=(p.dayMarketRev||0)+Math.max(1,Math.round(c5*0.12)); addEcoEffort(p.fac,Math.round(c5*0.35),true); p.stock[g]-=q5; W.cargo[g]=(W.cargo[g]||0)+q5; pushCargoLot(W.cargoOrigin,g,q5,p.x,p.y); Sound.gold(); renderPort(); updateHUD(); };
       const isDefSup = p.fac===W.member && isAnyDef;
-      const bs=document.createElement("button"); bs.className="s-btn pri"; bs.style.marginLeft="4px"; bs.textContent="Продать 1"; bs.disabled=own<=0||p.gold<sell; bs.title=p.gold<sell?"В казне порта нет золота":""; bs.onclick=()=>{ if(portPayPlayer(p,sell,GOODS[g].name)){ applyLotSell(p,g,1); unpackPortRes(p,g,true); if(farOrig||isAnyDef) addEcoEffort(p.fac,(farOrig?Math.round(sell*0.55):0)+(isAnyDef?90:0),true); if(W.trade&&(farOrig||isAnyDef)) W.trade.turnover+=sell; if(isDefSup) addMerit("supply",30,"Снабж.: "+GOODS[g].name); W.cargo[g]--; if(W.cargo[g]<=0) delete W.cargo[g]; chRel(p.fac,1); Sound.gold(); renderPort(); updateHUD(); } };
-      let qs=0, cs=0; for(let i=1;i<=own;i++){ const tot=calcLotSell(p,g,st,own,i); if(tot<=p.gold){ cs=tot; qs=i; } else break; }
-      const ba=document.createElement("button"); ba.className="s-btn pri"; ba.style.marginLeft="4px"; ba.textContent=qs<own?("Продать "+qs):"Всё"; ba.disabled=qs<=0; ba.onclick=()=>{ if(portPayPlayer(p,cs,qs+" "+GOODS[g].name)){ applyLotSell(p,g,qs); for(let ui=0;ui<qs;ui++) unpackPortRes(p,g,true); if(farOrig||isAnyDef) addEcoEffort(p.fac,(farOrig?Math.round(cs*0.55):0)+(isAnyDef?90*qs:0),true); if(W.trade&&(farOrig||isAnyDef)) W.trade.turnover+=cs; if(isDefSup) addMerit("supply",30*qs,"Снабж.: "+GOODS[g].name); W.cargo[g]-=qs; if(W.cargo[g]<=0) delete W.cargo[g]; chRel(p.fac,Math.min(5,qs)); Sound.gold(); renderPort(); updateHUD(); } };
+      const roomCr = Math.max(0, portCreditCap(p) - Math.floor(p.debtToPlayer || 0));
+      const canCr = !isHostile(p.fac) && p.fac!=="cursed" && (W.rel[p.fac]||0)>=-10;
+      const cashPool = Math.max(0, Math.floor(p.gold) - 120);
+      const needBill1 = own>0 && p.gold<sell;
+      const c1P = Math.min(cashPool, sell), d1P = sell - c1P;
+      const sellBillOk1 = needBill1 && canCr && d1P <= roomCr;
+      const finishSell = (qtyS, cashS, debtS) => {
+        if (cashS > 0 && !portPayPlayer(p, cashS, qtyS + " " + GOODS[g].name)) return;
+        if (debtS > 0) { p.debtToPlayer=(p.debtToPlayer||0)+debtS; p.debtOrig=(p.debtOrig||0)+debtS; p.debtLastDay=W.day; p.debtWaitDays=0; logTx(p.name,W.hero.name,"Вексель за "+qtyS+" "+GOODS[g].name+" ("+debtS+"з)"); }
+        const totS = cashS + debtS; p.dayMarketRev = (p.dayMarketRev||0) + Math.max(1, Math.round(totS * 0.12));
+        applyLotSell(p,g,qtyS); for(let ui=0;ui<qtyS;ui++) unpackPortRes(p,g,true);
+        if(farOrig||isAnyDef) addEcoEffort(p.fac,(farOrig?Math.round(totS*0.55):0)+(isAnyDef?90*qtyS:0),true);
+        if(W.trade&&(farOrig||isAnyDef)) W.trade.turnover+=totS;
+        if(isDefSup) addMerit("supply",30*qtyS,"Снабж.: "+GOODS[g].name);
+        W.cargo[g]-=qtyS; if(W.cargo[g]<=0) delete W.cargo[g]; chRel(p.fac,Math.min(5,qtyS)); Sound.gold(); renderPort(); updateHUD();
+      };
+      const bs=document.createElement("button"); bs.className="s-btn pri"; bs.style.marginLeft="4px";
+      if (sellBillOk1) { bs.innerHTML="В долг · "+(c1P>0?(iG(c1P)+"+"):"")+iD(d1P); bs.title="В казне мало монет: часть золотом, остаток векселем"; }
+      else { bs.textContent="Продать 1"; bs.disabled=own<=0||p.gold<sell; bs.title=p.gold<sell?(canCr?"Кредитный лимит порта исчерпан":"В казне порта нет золота"):""; }
+      bs.onclick=()=>{ if(sellBillOk1) finishSell(1, c1P, d1P); else if(p.gold>=sell) finishSell(1, sell, 0); };
+      let qs=0, cs=0, dsAll=0;
+      for(let i=1;i<=own;i++){ const tot=calcLotSell(p,g,st,own,i); if(tot<=p.gold){ cs=tot; qs=i; dsAll=0; } else break; }
+      let qsC=0, csC=0, dsC=0;
+      if (qs<own && canCr) { for(let i=1;i<=own;i++){ const tot=calcLotSell(p,g,st,own,i), cA=Math.min(cashPool,tot), dA=tot-cA; if(dA<=roomCr){ qsC=i; csC=cA; dsC=dA; } else break; } }
+      const useAllCr = qs===0 && qsC>0;
+      const ba=document.createElement("button"); ba.className="s-btn pri"; ba.style.marginLeft="4px";
+      if (useAllCr) { ba.innerHTML="Всё в долг ("+qsC+")"; ba.title="Продать по векселю"; }
+      else { ba.textContent=qs<own?("Продать "+qs):"Всё"; ba.disabled=qs<=0; }
+      ba.onclick=()=>{ if(useAllCr) finishSell(qsC, csC, dsC); else if(qs>0) finishSell(qs, cs, 0); };
       td.appendChild(bb); td.appendChild(b5); td.appendChild(bs); td.appendChild(ba); tbl.appendChild(tr);
     }
     body.appendChild(tbl);
@@ -8407,17 +8504,19 @@ function renderPort() {
     const qBox=document.createElement("div"); qBox.className="s-box"; qBox.style.marginTop="8px"; qBox.innerHTML="<h4>Реальные нужды и поручения порта</h4>";
     if (W.actQ) {
       const ab=document.createElement("div"); ab.className="s-it"; ab.style.flexWrap="wrap";
+      const isFr=W.actQ.type==="freight"&&W.actQ.to===p.id;
       const canDel=W.actQ.type==="del"&&W.actQ.to===p.id&&(W.cargo[W.actQ.good]||0)>=W.actQ.qty;
       const mktD=canDel?calcLotSell(p,W.actQ.good,p.stock[W.actQ.good]||0,W.cargo[W.actQ.good]||0,W.actQ.qty):0;
       const cashD=Math.max(0,Math.floor(p.gold)), bonD=Math.min(Math.max(0,cashD-180-mktD),Math.round(mktD*0.22));
-      const payNow=Math.min(cashD,mktD+bonD), debtD=Math.max(0,mktD-payNow);
-      ab.innerHTML="<div><b>Активно:</b> "+W.actQ.txt+(canDel?("<div class='s-mut' style='display:flex;align-items:center;gap:5px;margin-top:3px;'><span>К сдаче:</span>"+iG(payNow)+(debtD>0?"<span>+</span>"+iD(debtD):(bonD>0?"<span>(премия</span>"+iG(bonD)+"<span>)</span>":""))+"</div>"):"")+"</div>";
+      const payNow=isFr?Math.min(Math.max(0,cashD-150),W.actQ.rew):Math.min(cashD,mktD+bonD);
+      const debtD=isFr?Math.max(0,W.actQ.rew-payNow):Math.max(0,mktD-payNow);
+      ab.innerHTML="<div><b>Активно:</b> "+W.actQ.txt+((canDel||isFr)?("<div class='s-mut' style='display:flex;align-items:center;gap:5px;margin-top:3px;'><span>К выдаче:</span>"+iG(payNow)+(debtD>0?"<span>+</span>"+iD(debtD):(bonD>0?"<span>(премия</span>"+iG(bonD)+"<span>)</span>":""))+"</div>"):"")+"</div>";
       const grpQ=document.createElement("div"); grpQ.style.cssText="display:flex;gap:4px;";
-      if (canDel) { const db=document.createElement("button"); db.className="s-btn ok"; db.innerHTML=debtD>0?("Сдать · "+iG(payNow)+" + "+iD(debtD)):("Сдать · "+iG(payNow)); db.onclick=()=>{ if(checkDeliv(p,debtD>0)){ renderPort(); updateHUD(); } }; grpQ.appendChild(db); }
-      const cb=document.createElement("button"); cb.className="s-btn bad"; cb.textContent="Отказаться"; cb.onclick=()=>{ W.actQ=null; renderPort(); updateHUD(); }; grpQ.appendChild(cb); ab.appendChild(grpQ); qBox.appendChild(ab);
+      if (canDel || isFr) { const db=document.createElement("button"); db.className="s-btn ok"; db.innerHTML=(isFr?"Сдать фрахт · ":"Сдать · ")+(debtD>0?(iG(payNow)+" + "+iD(debtD)):iG(payNow)); db.onclick=()=>{ if(checkDeliv(p,true)){ renderPort(); updateHUD(); } }; grpQ.appendChild(db); }
+      const cb=document.createElement("button"); cb.className="s-btn bad"; cb.textContent="Отказаться"; cb.onclick=()=>{ if(W.actQ.type==="freight"){ chRel(W.actQ.fromFac,-12); W.bnt[W.actQ.fromFac]=(W.bnt[W.actQ.fromFac]||0)+60; showN("Отказ от фрахта: штраф за потерю груза"); } W.actQ=null; renderPort(); updateHUD(); }; grpQ.appendChild(cb); ab.appendChild(grpQ); qBox.appendChild(ab);
     }
     if (!(W.quests||[]).length) qBox.innerHTML += "<div class='s-mut'>Новых заказов нет.</div>";
-    (W.quests||[]).forEach(q=>{ const rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<div><b>"+q.txt+"</b><div class='s-mut' style='display:flex;align-items:center;gap:5px;margin-top:3px;'>"+(q.type==="map"?("<span>Цена карты:</span>"+iG(q.cost)):(q.type==="del"?("<span>Оплата: ~</span>"+iG(q.rew)):("<span>Награда:</span>"+iG(q.rew))))+"</div></div>"; const bt=document.createElement("button"); bt.className="s-btn pri"; bt.innerHTML=q.type==="map"?("Купить · "+iG(q.cost)):"Взять"; bt.disabled=(q.type!=="map"&&!!W.actQ)||(q.type==="map"&&W.gold<q.cost); bt.onclick=()=>{ if(q.type==="map"){ payPort(p,q.cost,"Карта клада"); W.maps.push({cid:q.cid,x:q.x,y:q.y}); W.quests=W.quests.filter(z=>z.id!==q.id); Sound.gold(); } else { W.actQ={...q}; Sound.click(); } renderPort(); updateHUD(); }; rw.appendChild(bt); qBox.appendChild(rw); });
+    (W.quests||[]).forEach(q=>{ const rw=document.createElement("div"); rw.className="s-it"; const noSp=q.type==="freight"&&(cgUsed()+q.qty>shMaxCg()||(p.stock[q.good]||0)<q.qty); rw.innerHTML="<div><b>"+q.txt+"</b><div class='s-mut' style='display:flex;align-items:center;gap:5px;margin-top:3px;'>"+(q.type==="map"?("<span>Цена карты:</span>"+iG(q.cost)):(q.type==="freight"?("<span>Плата за перевозку:</span>"+iG(q.rew)+"<span>(нужно "+q.qty+" мест)</span>"):(q.type==="del"?("<span>Оплата: ~</span>"+iG(q.rew)):("<span>Награда:</span>"+iG(q.rew)))))+"</div></div>"; const bt=document.createElement("button"); bt.className="s-btn pri"; bt.innerHTML=q.type==="map"?("Купить · "+iG(q.cost)):(q.type==="freight"?(noSp?"Нет места":"Взять фрахт"):"Взять"); bt.disabled=(q.type!=="map"&&!!W.actQ)||(q.type==="map"&&W.gold<q.cost)||noSp; bt.onclick=()=>{ if(q.type==="map"){ payPort(p,q.cost,"Карта клада"); W.maps.push({cid:q.cid,x:q.x,y:q.y}); W.quests=W.quests.filter(z=>z.id!==q.id); Sound.gold(); } else if(q.type==="freight"){ p.stock[q.good]=Math.max(0,(p.stock[q.good]||0)-q.qty); W.actQ={...q}; W.quests=W.quests.filter(z=>z.id!==q.id); Sound.ready(); showB("Фрахт погружен в трюм: отвезите в "+q.toName); } else { W.actQ={...q}; Sound.click(); } renderPort(); updateHUD(); }; rw.appendChild(bt); qBox.appendChild(rw); });
     body.appendChild(qBox);
     const pbBox = document.createElement("div"); pbBox.className = "s-box"; pbBox.style.marginTop = "10px";
     const pbHead = document.createElement("div");
@@ -8533,18 +8632,18 @@ function renderPort() {
     }
     const gr=document.createElement("div"); gr.className="s-c2";
     const l=document.createElement("div"); l.className="s-box"; l.innerHTML="<h4>Судно: "+SHIPS[W.ship.tier].name+"</h4>";
-    const rmP=p.benefactor?0.65:clamp(1-(W.rel[p.fac]||0)*0.0018,0.85,1.20), nd=Math.ceil(shMaxHp()-W.ship.hp), fc=Math.ceil(nd*0.65*rmP), fcNeed=portCashNeed(p,fc), fb=document.createElement("button"); fb.className="s-btn ok"; fb.style.marginBottom="8px";
-    const canFix = p.fac==="player" || p.fac===W.member || !!p.benefactor;
-    fb.innerHTML=!canFix?"Ремонт (свои / ★)":(nd>0?("Починить +"+nd+" HP · "+portBtnLbl(p,fc)):"Корпус цел"); fb.disabled=!canFix||nd<=0||W.gold<fcNeed; fb.onclick=()=>{ payPortDebtOff(p,fc,"Ремонт судна"); W.ship.hp=shMaxHp(); Sound.ready(); renderPort(); updateHUD(); }; l.appendChild(fb);
-    const upgM=p.benefactor?0.75:1.0;
-    for (const [k,nm] of [["sails","Паруса"],["can","Пушки"],["arm","Обшивка"],["hold","Трюм (+6 ящ.)"]]) { const lv=W.ship.upg[k], c=Math.round((150+lv*160)*upgM), cNeed=portCashNeed(p,c), rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<span><b>"+nm+"</b> <span class='s-mut'>"+lv+"/5</span></span>"; const b=document.createElement("button"); b.className="s-btn"; b.innerHTML=lv>=5?"Макс.":portBtnLbl(p,c); b.disabled=lv>=5||W.gold<cNeed; b.onclick=()=>{ payPortDebtOff(p,c,"Улучшение: "+nm); W.ship.upg[k]++; if(k==="arm") W.ship.hp=Math.min(shMaxHp(),W.ship.hp+75); Sound.ready(); renderPort(); updateHUD(); }; rw.appendChild(b); l.appendChild(rw); }
+    const shCnt=portShares(p), rmP=shCnt>=2?0.65:(shCnt>=1?0.85:clamp(1-(W.rel[p.fac]||0)*0.0018,0.85,1.20)), nd=Math.ceil(shMaxHp()-W.ship.hp), fc=Math.ceil(nd*0.65*rmP), fcNeed=portCashNeed(p,fc), fb=document.createElement("button"); fb.className="s-btn ok"; fb.style.marginBottom="8px";
+    const canFix = p.fac==="player" || p.fac===W.member || shCnt>=1;
+    fb.innerHTML=!canFix?"Ремонт (свои / ★ пай)":(nd>0?("Починить +"+nd+" HP · "+portBtnLbl(p,fc)):"Корпус цел"); fb.disabled=!canFix||nd<=0||W.gold<fcNeed; fb.onclick=()=>{ payPortDebtOff(p,fc,"Ремонт судна"); p.dayServiceRev=(p.dayServiceRev||0)+Math.round(fc*0.35); W.ship.hp=shMaxHp(); Sound.ready(); renderPort(); updateHUD(); }; l.appendChild(fb);
+    const upgM=shCnt>=3?0.75:(shCnt>=1?0.88:1.0);
+    for (const [k,nm] of [["sails","Паруса"],["can","Пушки"],["arm","Обшивка"],["hold","Трюм (+6 ящ.)"]]) { const lv=W.ship.upg[k], c=Math.round((150+lv*160)*upgM), cNeed=portCashNeed(p,c), rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<span><b>"+nm+"</b> <span class='s-mut'>"+lv+"/5</span></span>"; const b=document.createElement("button"); b.className="s-btn"; b.innerHTML=lv>=5?"Макс.":portBtnLbl(p,c); b.disabled=lv>=5||W.gold<cNeed; b.onclick=()=>{ payPortDebtOff(p,c,"Улучшение: "+nm); p.dayServiceRev=(p.dayServiceRev||0)+Math.round(c*0.35); W.ship.upg[k]++; if(k==="arm") W.ship.hp=Math.min(shMaxHp(),W.ship.hp+75); Sound.ready(); renderPort(); updateHUD(); }; rw.appendChild(b); l.appendChild(rw); }
     const r=document.createElement("div"); r.className="s-box"; r.innerHTML="<h4>Покупка корабля</h4>";
-    const allyShip = (W.member && W.member===p.fac) || !!p.benefactor || p.fac==="player";
+    const allyShip = (W.member && W.member===p.fac) || shCnt>=3 || p.fac==="player";
     SHIPS.forEach((st, idx) => { const basePr=(idx===0&&!W.hasShip)?300:st.cost, needW=idx>=3?150:100, needO=idx>=2?100:0, hasMat=p.wood>=needW&&p.oil>=needO, useMat=allyShip&&hasMat, pr=useMat?Math.round(basePr*0.65):basePr, useDebtS=Math.min(facDebtTotal(p.fac),pr), cashS=pr-useDebtS, owned=W.hasShip&&idx<=W.ship.tier; const matNote=owned?"":(useMat?(" <span style='color:#9de8a3;display:inline-flex;align-items:center;gap:4px;'>−35% "+iW(needW)+(needO?iO(needO):"")+"</span>"):""); const rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<div><b>"+st.name+"</b><br><span class='s-mut'>HP "+st.hp+" · Скорость "+st.spd.toFixed(1)+" · Пушки "+st.can+" · Трюм "+st.cargo+" · Экипаж "+st.crew+matNote+"</span></div>"; const b=document.createElement("button"); b.className="s-btn pri"; b.innerHTML=(W.hasShip&&idx===W.ship.tier)?"Ваш":((W.hasShip&&idx<W.ship.tier)?"Ниже":portBtnLbl(p,pr)); b.disabled=owned||W.gold<cashS; b.onclick=()=>{ if(useMat){ p.wood-=needW; p.oil-=needO; } payPortDebtOff(p,pr,"Корабль: "+st.name); W.hasShip=true; W.ship.tier=idx; const fsw=findFreeShipWater(p.dockX,p.dockY); W.ship.x=fsw.x+0.5; W.ship.y=fsw.y+0.5; W.ship.hp=shMaxHp(); Sound.horn(); showB("Корабль спущен на воду: "+st.name); renderPort(); updateHUD(); }; rw.appendChild(b); r.appendChild(rw); });
-    if (p.fac===W.member || p.benefactor) { const tb=W.bnt[p.fac]||0, cc=Math.ceil(tb*0.6), ccNeed=portCashNeed(p,cc); if (tb>0) { const cb=document.createElement("button"); cb.className="s-btn"; cb.style.marginTop="8px"; cb.innerHTML="Снять розыск · "+portBtnLbl(p,cc); cb.disabled=W.gold<ccNeed; cb.onclick=()=>{ payPortDebtOff(p,cc,"Выкуп розыска"); W.bnt[p.fac]=0; if(W.rel[p.fac]<-20) W.rel[p.fac]=-15; Sound.gold(); renderPort(); }; r.appendChild(cb); } }
+    if (p.fac===W.member || portShares(p)>=1) { const tb=W.bnt[p.fac]||0, cc=Math.ceil(tb*0.6); if (tb>0) { const cb=document.createElement("button"); cb.className="s-btn"; cb.style.marginTop="8px"; cb.innerHTML="Снять розыск · "+iG(cc); cb.disabled=W.gold<cc; cb.onclick=()=>{ payPort(p,cc,"Выкуп розыска"); W.bnt[p.fac]=0; if(W.rel[p.fac]<-20) W.rel[p.fac]=-15; Sound.gold(); renderPort(); }; r.appendChild(cb); } }
     const es=document.createElement("div"); es.className="s-box"; es.style.marginTop="10px";
     es.innerHTML="<h4>Эскорт</h4>";
-    if (!W.escort) { const ebNeed=portCashNeed(p,550), eb=document.createElement("button"); eb.className="s-btn pri"; eb.innerHTML="Нанять фрегат · "+portBtnLbl(p,550); eb.disabled=W.gold<ebNeed; eb.onclick=()=>{ payPortDebtOff(p,550,"Найм эскорта"); const ax=W.hasShip?(W.ship.x-Math.cos(W.ship.ang)*2.5):(p.dockX+0.5), ay=W.hasShip?(W.ship.y-Math.sin(W.ship.ang)*2.5):(p.dockY+0.5), fsw=findFreeShipWater(ax,ay); W.escort={tier:2,x:fsw.x+0.5,y:fsw.y+0.5,ang:W.ship.ang,spd:0,hp:420,maxHp:420,cd:0}; Sound.horn(); renderPort(); updateHUD(); }; es.appendChild(eb); }
+    if (!W.escort) { const eb=document.createElement("button"); eb.className="s-btn pri"; eb.innerHTML="Нанять фрегат · "+iG(550); eb.disabled=W.gold<550; eb.onclick=()=>{ payPort(p,550,"Найм эскорта"); p.dayServiceRev=(p.dayServiceRev||0)+180; const ax=W.hasShip?(W.ship.x-Math.cos(W.ship.ang)*2.5):(p.dockX+0.5), ay=W.hasShip?(W.ship.y-Math.sin(W.ship.ang)*2.5):(p.dockY+0.5), fsw=findFreeShipWater(ax,ay); W.escort={tier:2,x:fsw.x+0.5,y:fsw.y+0.5,ang:W.ship.ang,spd:0,hp:420,maxHp:420,cd:0}; Sound.horn(); renderPort(); updateHUD(); }; es.appendChild(eb); }
     else {
       const eNeed=Math.ceil(W.escort.maxHp-W.escort.hp), eCost=Math.ceil(eNeed*0.65*rmP), eCash=portCashNeed(p,eCost);
       const row=document.createElement("div"); row.className="s-rw"; row.innerHTML="<span>HP: <b>"+Math.ceil(W.escort.hp)+"/"+W.escort.maxHp+"</b></span>";
@@ -8556,15 +8655,14 @@ function renderPort() {
     }
     gr.appendChild(l); gr.appendChild(r); body.appendChild(gr); body.appendChild(es);
     const trBox=document.createElement("div"); trBox.className="s-box"; trBox.style.marginTop="10px";
-    const myConv=W.ai.filter(x=>x.isPlayerConvoy), mLim=maxConvoys(), canConv=(W.rel[p.fac]||0)>=0 || !!p.benefactor || p.fac===W.member;
-    const useConvWood=allyShip && p.wood>=100, hullBase=useConvWood?180:320, convFloat=160;
-    const useConvDebt=Math.min(facDebtTotal(p.fac),hullBase), convCashHull=hullBase-useConvDebt, convNeedCash=convCashHull+convFloat;
-    const convPriceTxt=(useConvDebt>0?(iD(useConvDebt)+(convCashHull>0?" + "+iG(convCashHull):"")):iG(hullBase))+(useConvWood?" "+iW(100):"")+" + "+iG(convFloat)+" касса";
+    const myConv=W.ai.filter(x=>x.isPlayerConvoy), mLim=maxConvoys(), canConv=(W.rel[p.fac]||0)>=0 || shCnt>=1 || p.fac===W.member;
+    const useConvWood=allyShip && p.wood>=100, hullBase=useConvWood?180:320, convFloat=160, convNeedCash=hullBase+convFloat;
+    const convPriceTxt=iG(hullBase)+(useConvWood?" "+iW(100):"")+" + "+iG(convFloat)+" касса";
     trBox.innerHTML="<h4>Торговый флот ("+myConv.length+"/"+mLim+")</h4>";
     const hireB=document.createElement("button"); hireB.className="s-btn pri";
-    hireB.innerHTML=!canConv?"Нужны мирные отношения":(myConv.length>=mLim?("Лимит ("+mLim+") · Благодетель +1"):("Снарядить бриг · "+convPriceTxt));
+    hireB.innerHTML=!canConv?"Нужны мирные отношения":(myConv.length>=mLim?("Лимит ("+mLim+") · 3 пая в порту +1"):("Снарядить бриг · "+convPriceTxt));
     hireB.disabled=!canConv||myConv.length>=mLim||W.gold<convNeedCash;
-    hireB.onclick=()=>{ if(useConvWood) p.wood-=100; if(useConvDebt>0) spendFacDebt(p,useConvDebt,"караван"); if(convCashHull>0){ payPort(p,convCashHull,"Постройка каравана"); burnPort(p,convCashHull,"Спуск каравана"); } W.gold-=convFloat; const sh=spawnAI(W.member||"player","trd",p.dockX,p.dockY,p.id,1); sh.isPlayerConvoy=true; sh.routeMode="auto"; sh.name="Караван "+(myConv.length+1); sh.homeId=p.id; sh.gold=convFloat; sh.floatTarget=200; sh.cargo={}; sh.cargoOrigin={}; const dst=pickTraderDest(sh,p); if(dst){ sh.tid=dst.id; loadTraderCargo(sh,p,dst,false); } Sound.horn(); showB("Торговый бриг отправлен в море!"); renderPort(); updateHUD(); };
+    hireB.onclick=()=>{ if(useConvWood) p.wood-=100; payPort(p,hullBase,"Постройка каравана"); burnPort(p,hullBase,"Спуск каравана"); p.dayServiceRev=(p.dayServiceRev||0)+Math.round(hullBase*0.35); W.gold-=convFloat; const sh=spawnAI(W.member||"player","trd",p.dockX,p.dockY,p.id,1); sh.isPlayerConvoy=true; sh.routeMode="auto"; sh.name="Караван "+(myConv.length+1); sh.homeId=p.id; sh.gold=convFloat; sh.floatTarget=200; sh.cargo={}; sh.cargoOrigin={}; const dst=pickTraderDest(sh,p); if(dst){ sh.tid=dst.id; loadTraderCargo(sh,p,dst,false); } Sound.horn(); showB("Торговый бриг отправлен в море!"); renderPort(); updateHUD(); };
     trBox.appendChild(hireB);
     myConv.forEach(c=>{ const rw=document.createElement("div"); rw.className="s-it"; rw.style.marginTop="6px"; rw.style.flexWrap="wrap"; rw.innerHTML="<div><div style='display:flex;align-items:center;gap:6px;flex-wrap:wrap;'><b>"+c.name+"</b><span class='s-mut'>"+SHIPS[c.tier].name+" · HP "+Math.ceil(c.hp)+"/"+c.maxHp+"</span>"+iG(Math.round(c.gold))+"<span class='s-mut'>груз "+Object.values(c.cargo||{}).reduce((a,b)=>a+b,0)+"</span></div><div class='s-mut' style='margin-top:2px;'>"+(c.convoySt||"В море")+"</div></div>"; const grp=document.createElement("div"); grp.style.cssText="display:flex;gap:4px;flex-wrap:wrap;"; const rb=document.createElement("button"); rb.className="s-btn"; rb.textContent=c.wantRepair?"Отменить ремонт":"Ремонт"; rb.disabled=!c.wantRepair&&c.hp>=c.maxHp*0.96; rb.onclick=()=>{ c.wantRepair=!c.wantRepair; Sound.click(); renderPort(); }; const hb=document.createElement("button"); hb.className="s-btn"; hb.textContent=c.holdInPort?"В рейс":"В отстой"; hb.onclick=()=>{ c.holdInPort=!c.holdInPort; Sound.click(); renderPort(); }; const uNeed=portCashNeed(p,520), ub=document.createElement("button"); ub.className="s-btn ok"; ub.innerHTML=c.tier>=2?"Фрегат":("Фрегат · "+portBtnLbl(p,520)); ub.disabled=c.tier>=2||p.tier<2||W.gold<uNeed; ub.onclick=()=>{ payPortDebtOff(p,520,"Ост-Индский фрегат"); c.tier=2; c.maxHp=SHIPS[2].hp; c.hp=c.maxHp; Sound.ready(); renderPort(); }; grp.appendChild(rb); grp.appendChild(hb); grp.appendChild(ub); rw.appendChild(grp); trBox.appendChild(rw); });
     body.appendChild(trBox);
@@ -8585,67 +8683,65 @@ function renderPort() {
     body.appendChild(bx); const hb=bx.querySelector("#shb");
     if (p.fac!=="cursed"&&W.member!==p.fac) { const jb=document.createElement("button"); jb.className="s-btn pri"; jb.textContent="Вступить в "+FACS[p.fac].name+" (отн. >= 20)"; jb.disabled=rel<20; jb.onclick=()=>{ if(W.member) chRel(W.member,-40); resetMerit(); W.member=p.fac; W.payDay=W.day; chRel(p.fac,25); MFACS.forEach(f=>{ if(isWar(p.fac,f)) chRel(f,-45); }); Sound.horn(); renderPort(); }; hb.appendChild(jb); }
 
-    if (W.member===p.fac) { ensureMerit(); const mNow=Math.floor(W.merit), avail=Math.max(0,Math.floor(p.gold)-150), pay=Math.min(avail,mNow); if(pay>0){ const pb=document.createElement("button"); pb.className="s-btn pri"; pb.innerHTML="Забрать · "+iG(pay); pb.onclick=()=>{ if(portPayPlayer(p,pay,"Жалование за заслуги")){ W.merit-=pay; W.meritPaidTotal=(W.meritPaidTotal||0)+pay; if(DBG&&DBG.relMerit) DBG.relMerit.meritPaid+=pay; Sound.gold(); renderPort(); updateHUD(); } }; hb.appendChild(pb); } if(mNow>0&&mNow>pay){ const vb=document.createElement("button"); vb.className="s-btn"+(pay<=0?" pri":""); vb.innerHTML="В вексель · "+iD(mNow); vb.onclick=()=>{ W.merit-=mNow; W.meritPaidTotal=(W.meritPaidTotal||0)+mNow; if(DBG&&DBG.relMerit) DBG.relMerit.meritPaid+=mNow; p.debtToPlayer=(p.debtToPlayer||0)+mNow; p.debtOrig=(p.debtOrig||0)+mNow; p.debtLastDay=W.day; p.debtWaitDays=0; logTx(p.name,W.hero.name,"Заслуги в вексель ("+mNow+"з)"); Sound.ready(); renderPort(); updateHUD(); }; hb.appendChild(vb); } if(mNow>0){ const db=document.createElement("button"); db.className="s-btn"; db.innerHTML="Во вклад · "+iG(mNow); db.onclick=()=>{ W.merit=0; W.meritLog=[]; W.meritDonatedTotal=(W.meritDonatedTotal||0)+mNow; if(DBG&&DBG.relMerit) DBG.relMerit.meritDonated+=mNow; addEcoEffort(p.fac, mNow, true); p.invested=(p.invested||0)+mNow; if(!p.benefactor&&p.invested>=BENEFACTOR_REQ){ p.benefactor=true; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; p.divDay=W.day; chRel(p.fac,25); } chRel(p.fac,6); Sound.ready(); renderPort(); updateHUD(); }; hb.appendChild(db); } }
-    const canRest = p.fac==="player" || p.fac===W.member || !!p.benefactor;
-    const rstCost = (p.fac==="player"||p.benefactor)?0:20, rstNeed=portCashNeed(p,rstCost), hFull=W.hero.hp>=W.hero.maxHp&&W.hero.mp>=W.hero.maxMp;
-    const rst=document.createElement("button"); rst.className="s-btn"; rst.innerHTML=!canRest?"Отдых (недоступно)":(hFull?"Герой здоров":(rstCost===0?"Отдохнуть (герой)":("Отдохнуть · "+portBtnLbl(p,rstCost)))); rst.disabled=!canRest||hFull||(rstCost>0&&W.gold<rstNeed); rst.onclick=()=>{ if(rstCost>0) payPortDebtOff(p,rstCost,"Отдых героя"); W.hero.hp=W.hero.maxHp; W.hero.mp=W.hero.maxMp; Sound.ready(); renderPort(); updateHUD(); }; hb.appendChild(rst);
+    if (W.member===p.fac) { ensureMerit(); const mNow=Math.floor(W.merit), avail=Math.max(0,Math.floor(p.gold)-150), pay=Math.min(avail,mNow); if(pay>0){ const pb=document.createElement("button"); pb.className="s-btn pri"; pb.innerHTML="Забрать · "+iG(pay); pb.onclick=()=>{ if(portPayPlayer(p,pay,"Жалование за заслуги")){ W.merit-=pay; W.meritPaidTotal=(W.meritPaidTotal||0)+pay; if(DBG&&DBG.relMerit) DBG.relMerit.meritPaid+=pay; Sound.gold(); renderPort(); updateHUD(); } }; hb.appendChild(pb); } if(mNow>0){ const vb=document.createElement("button"); vb.className="s-btn"+(pay<=0?" pri":""); vb.innerHTML="В вексель · "+iD(mNow); vb.onclick=()=>{ W.merit-=mNow; W.meritPaidTotal=(W.meritPaidTotal||0)+mNow; if(DBG&&DBG.relMerit) DBG.relMerit.meritPaid+=mNow; p.debtToPlayer=(p.debtToPlayer||0)+mNow; p.debtOrig=(p.debtOrig||0)+mNow; p.debtLastDay=W.day; p.debtWaitDays=0; logTx(p.name,W.hero.name,"Заслуги в вексель ("+mNow+"з)"); Sound.ready(); renderPort(); updateHUD(); }; hb.appendChild(vb); } }
+    const shCnt=portShares(p);
+    const canRest = p.fac==="player" || p.fac===W.member || shCnt>=1;
+    const rstCost = (p.fac==="player"||shCnt>=2)?0:20, rstNeed=portCashNeed(p,rstCost), hFull=W.hero.hp>=W.hero.maxHp&&W.hero.mp>=W.hero.maxMp;
+    const rst=document.createElement("button"); rst.className="s-btn"; rst.innerHTML=!canRest?"Отдых (недоступно)":(hFull?"Герой здоров":(rstCost===0?"Отдохнуть (герой)":("Отдохнуть · "+portBtnLbl(p,rstCost)))); rst.disabled=!canRest||hFull||(rstCost>0&&W.gold<rstNeed); rst.onclick=()=>{ if(rstCost>0){ payPortDebtOff(p,rstCost,"Отдых героя"); p.dayServiceRev=(p.dayServiceRev||0)+rstCost; } W.hero.hp=W.hero.maxHp; W.hero.mp=W.hero.maxMp; Sound.ready(); renderPort(); updateHUD(); }; hb.appendChild(rst);
     if (p.fac==="player") {
       const wd=document.createElement("button"); wd.className="s-btn"; wd.innerHTML="Взять · "+iG(100); wd.disabled=p.gold<100; wd.onclick=()=>{ if(portPayPlayer(p,100,"Доход владельца")){ Sound.gold(); renderPort(); updateHUD(); } }; hb.appendChild(wd);
       const dp=document.createElement("button"); dp.className="s-btn"; dp.innerHTML="Вложить · "+iG(100); dp.disabled=W.gold<100; dp.onclick=()=>{ payPort(p,100,"Вклад в казну"); Sound.gold(); renderPort(); updateHUD(); }; hb.appendChild(dp);
     } else {
-      const atk=document.createElement("button"); atk.className="s-btn bad"; atk.style.marginLeft="auto"; atk.textContent="Напасть на порт"; atk.onclick=()=>{ p.benefactor=false; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; defaultPortDebt(p); closeM(); chRel(p.fac,-55); W.bnt[p.fac]=(W.bnt[p.fac]||0)+220; showB("Бой за порт "+p.name); Sound.horn(); }; hb.appendChild(atk);
+      const atk=document.createElement("button"); atk.className="s-btn bad"; atk.style.marginLeft="auto"; atk.textContent="Напасть на порт"; atk.onclick=()=>{ p.shares=0; p.benefactor=false; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; defaultPortDebt(p); closeM(); chRel(p.fac,-55); W.bnt[p.fac]=(W.bnt[p.fac]||0)+220; showB("Бой за порт "+p.name); Sound.horn(); }; hb.appendChild(atk);
     }
-    const benBx=document.createElement("div"); benBx.className="s-box"; benBx.style.marginTop="10px";
-    const invNow=p.invested||0, leftBen=Math.max(0,BENEFACTOR_REQ-invNow);
-    const benPct=Math.min(100,Math.round(invNow/BENEFACTOR_REQ*100));
-    benBx.innerHTML="<h4>Вклад и Благодетель</h4><div class='s-rw'><span>"+(p.benefactor?"★ Благодетель":"Прогресс")+"</span><b>"+iG(invNow+" / "+BENEFACTOR_REQ)+"</b></div><div class='sp-bar'><i style='width:"+benPct+"%'></i></div>"+(p.benefactor?"<div class='s-rw'><span>Дивиденды</span><b style='display:inline-flex;align-items:center;gap:6px;'>"+iG(Math.floor(p.divPending||0))+"<span class='s-mut' style='display:inline-flex;align-items:center;gap:3px;'>(выплачено "+iG(p.divPaid||0)+")</span></b></div>":"")+"<div style='display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center;' id='sinv-btns'></div>";
+    const shBx=document.createElement("div"); shBx.className="s-box"; shBx.style.marginTop="10px";
+    const shPr=portSharePrice(p), shSell=Math.round(shPr*0.85), opToday=Math.round((p.dayTradeRev||0)+(p.dayMarketRev||0)+(p.dayServiceRev||0)+(p.dayMineRev||0)*0.35), progDiv=shCnt>0?Math.floor(opToday*shCnt*0.10):0;
+    shBx.innerHTML="<h4>Акции (паи) порта — доход с его прибыли</h4><div class='s-rw'><span>Ваша доля ("+shCnt+" / 5 паёв)</span><b>"+(shCnt*10)+"% прибыли порта · цена 1 пая: "+iG(shPr)+"</b></div><div class='s-rw'><span>Прибыль порта сегодня / прогноз вам</span><b>+"+opToday+"з / ~"+progDiv+"з утром</b></div><div class='s-rw'><span>Вчера прибыль порта / выплачено вам</span><b>"+(p.lastDayProfit||0)+"з / +"+(p.lastDayDiv||0)+"з <span class='s-mut'>(всего "+(p.divPaid||0)+"з"+(p.divPending>0?", ждёт "+Math.floor(p.divPending)+"з":"")+")</span></b></div><div class='s-mut' style='margin:4px 0 6px;'>Прибыль идёт с рынка, торговцев, верфи и шахт. При 1+ пае: скидки в порту; при 3+ паях: макс. скидки и +1 караван к лимиту.</div><div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center;' id='ssh-btns'></div>";
     if (p.fac!=="cursed" && !isHostile(p.fac)) {
-      const ib=benBx.querySelector("#sinv-btns"), dAmt=facDebtTotal(p.fac), hasOwnDebt=(p.debtToPlayer||0)>0;
-      if (dAmt>0) {
-        const db=document.createElement("button");
-        db.className="s-btn pri"; db.innerHTML="Во вклад · "+iD(dAmt);
-        db.onclick=()=>{ spendFacDebt(p,dAmt,"вклад"); p.invested=(p.invested||0)+dAmt; if(!p.benefactor&&p.invested>=BENEFACTOR_REQ){ p.benefactor=true; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; p.divDay=W.day; chRel(p.fac,25); Sound.fanfare(true); showB("★ Благодетель: "+p.name); } else { Sound.ready(); } renderPort(); updateHUD(); };
-        ib.appendChild(db);
-      }
-      if (hasOwnDebt) {
-        const nt=document.createElement("span"); nt.className="s-mut"; nt.textContent="наличные вклады после погашения";
-        ib.appendChild(nt);
-      } else if (dAmt>0) {
-        [250,500,BENEFACTOR_REQ].forEach(amt=>{ const b=document.createElement("button"); b.className="s-btn ok"; b.innerHTML="+"+iG(amt); b.disabled=W.gold<amt; b.onclick=()=>{ investInPort(p,amt); renderPort(); updateHUD(); }; ib.appendChild(b); });
-      } else {
-        [250,500,BENEFACTOR_REQ].forEach(amt=>{ const b=document.createElement("button"); b.className="s-btn "+(amt===BENEFACTOR_REQ?"pri":"ok"); b.innerHTML="Вложить · "+iG(amt); b.disabled=W.gold<amt; b.onclick=()=>{ investInPort(p,amt); renderPort(); updateHUD(); }; ib.appendChild(b); });
-      }
+      const sb=shBx.querySelector("#ssh-btns");
+      const bBuy=document.createElement("button"); bBuy.className="s-btn pri"; bBuy.innerHTML=shCnt>=5?"Максимум (5/5)":("Купить пай (+10%) · "+iG(shPr)); bBuy.disabled=shCnt>=5||W.gold<shPr; bBuy.onclick=()=>{ buyPortShare(p); renderPort(); updateHUD(); }; sb.appendChild(bBuy);
+      if (shCnt>0) { const bSell=document.createElement("button"); bSell.className="s-btn"; bSell.innerHTML="Продать пай · "+iG(shSell); bSell.disabled=p.gold-shSell<220; bSell.onclick=()=>{ sellPortShare(p); renderPort(); updateHUD(); }; sb.appendChild(bSell); }
     }
-    body.appendChild(benBx);
+    body.appendChild(shBx);
+    const blBx=document.createElement("div"); blBx.className="s-box"; blBx.style.marginTop="10px";
+    const ownBill=Math.floor(p.debtToPlayer||0), capBill=portCreditCap(p), facBill=facDebtTotal(p.fac), facPwr=facDebtPower(p), cashOut=Math.min(ownBill,Math.max(0,Math.floor(p.gold)-150));
+    blBx.innerHTML="<h4>Векселя и сейф порта — защита денег от потери в море</h4><div class='s-rw'><span>Долг этого порта вам / лимит доверия</span><b>"+iD(ownBill)+" <span class='s-mut'>/ макс. "+capBill+"з</span></b></div><div class='s-rw'><span>Можно потратить здесь (свой 1:1, чужие -10%)</span><b>"+iD(facPwr)+(facBill>facPwr?" <span class='s-mut'>(из "+facBill+"з)</span>":"")+"</b></div><div class='s-mut' style='margin:4px 0 6px;'>При гибели корабля сгорает 25% монет в кармане, но <b>вексели не тонут</b>. Паи, караваны, эскорт и розыск — только за золото; остальное можно оплатить векселем.</div><div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center;' id='sbl-btns'></div>";
+    if (p.fac!=="cursed" && !isHostile(p.fac)) {
+      const bb2=blBx.querySelector("#sbl-btns");
+      [200,500].forEach(amt=>{ const b=document.createElement("button"); b.className="s-btn ok"; b.innerHTML="Сдать в вексель · "+iG(amt); b.disabled=W.gold<amt||ownBill>=capBill; b.onclick=()=>{ depositToBill(p,amt); renderPort(); updateHUD(); }; bb2.appendChild(b); });
+      if (ownBill>0) { const bw=document.createElement("button"); bw.className="s-btn pri"; bw.innerHTML="Обналичить · "+iG(cashOut); bw.disabled=cashOut<=0; bw.onclick=()=>{ withdrawFromBill(p,ownBill); renderPort(); updateHUD(); }; bb2.appendChild(bw); }
+      const bt=document.createElement("button"); bt.className="s-btn"; bt.textContent=W.holdBills?"Автовыплата в карман: Пауза (копим)":"Автовыплата в карман: Вкл"; bt.onclick=()=>{ W.holdBills=!W.holdBills; Sound.click(); renderPort(); }; bb2.appendChild(bt);
+    }
+    body.appendChild(blBx);
     const hasB=k=>p.bldgs.some(b=>b.kind===k&&b.done);
     const c2=document.createElement("div"); c2.className="s-c2"; c2.style.marginTop="10px";
     const lBox=document.createElement("div"); lBox.className="s-box"; lBox.innerHTML="<h4>Команда ("+W.crew.length+"/"+SHIPS[W.ship.tier].crew+")</h4>";
     const hurtCrew = W.crew.filter(c=>c.hp<c.maxHp);
     if (W.crew.length) {
-      const freeHeal = p.fac==="player" || !!p.benefactor;
+      const freeHeal = p.fac==="player" || shCnt>=2;
       const allCost = freeHeal ? 0 : hurtCrew.reduce((sm,c)=>sm+Math.max(5,Math.ceil((c.maxHp-c.hp)*0.25)),0);
       if (hurtCrew.length > 1 && canRest) {
         const ahNeed=portCashNeed(p,allCost), ah=document.createElement("button"); ah.className="s-btn ok"; ah.style.marginBottom="6px";
         ah.innerHTML=allCost===0?"Вылечить всех бесплатно":("Вылечить всех · "+portBtnLbl(p,allCost)); ah.disabled=W.gold<ahNeed;
-        ah.onclick=()=>{ if(allCost>0) payPortDebtOff(p,allCost,"Лечение команды"); hurtCrew.forEach(c=>{ c.hp=c.maxHp; }); Sound.ready(); renderPort(); updateHUD(); };
+        ah.onclick=()=>{ if(allCost>0){ payPortDebtOff(p,allCost,"Лечение команды"); p.dayServiceRev=(p.dayServiceRev||0)+allCost; } hurtCrew.forEach(c=>{ c.hp=c.maxHp; }); Sound.ready(); renderPort(); updateHUD(); };
         lBox.appendChild(ah);
       }
       W.crew.forEach(cr=>{
         const needHp=Math.max(0,Math.ceil(cr.maxHp-cr.hp)), hc=freeHeal?0:Math.max(5,Math.ceil(needHp*0.25)), hcNeed=portCashNeed(p,hc);
         const rw=document.createElement("div"); rw.className="s-it";
         rw.innerHTML="<span><b>"+CREW_DB[cr.type].name+"</b> <span class='s-mut'>"+Math.ceil(cr.hp)+"/"+cr.maxHp+" HP</span></span>";
-        if (needHp>0 && canRest) { const hb2=document.createElement("button"); hb2.className="s-btn"; hb2.innerHTML=hc===0?"Лечить":("Лечить · "+portBtnLbl(p,hc)); hb2.disabled=W.gold<hcNeed; hb2.onclick=()=>{ if(hc>0) payPortDebtOff(p,hc,"Лечение: "+CREW_DB[cr.type].name); cr.hp=cr.maxHp; Sound.ready(); renderPort(); updateHUD(); }; rw.appendChild(hb2); }
+        if (needHp>0 && canRest) { const hb2=document.createElement("button"); hb2.className="s-btn"; hb2.innerHTML=hc===0?"Лечить":("Лечить · "+portBtnLbl(p,hc)); hb2.disabled=W.gold<hcNeed; hb2.onclick=()=>{ if(hc>0){ payPortDebtOff(p,hc,"Лечение: "+CREW_DB[cr.type].name); p.dayServiceRev=(p.dayServiceRev||0)+hc; } cr.hp=cr.maxHp; Sound.ready(); renderPort(); updateHUD(); }; rw.appendChild(hb2); }
         lBox.appendChild(rw);
       });
       const hr=document.createElement("h4"); hr.style.marginTop="10px"; hr.textContent="Найм"; lBox.appendChild(hr);
     }
-    const crewM=p.benefactor?0.80:1.0;
-    for (const cid of Object.keys(CREW_DB)) { const cd=CREW_DB[cid], cc=Math.round(cd.cost*crewM), ccNeed=portCashNeed(p,cc), req=(cid==="knight"||cid==="ballista")?"smith":(cid==="footman"||cid==="archer"?"barracks":null), ok=!req||hasB(req); const rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<div><b>"+cd.name+"</b><br><span class='s-mut'>"+(ok?cd.role:("Нужно: "+(req==="smith"?"кузница":"казарма")))+"</span></div>"; const b=document.createElement("button"); b.className="s-btn"; b.innerHTML=portBtnLbl(p,cc); b.disabled=!ok||W.gold<ccNeed||W.crew.length>=SHIPS[W.ship.tier].crew; b.onclick=()=>{ payPortDebtOff(p,cc,"Найм: "+cd.name); const sb=p.bldgs.find(z=>z.done&&z.kind===(req||"townhall"))||p.bldgs[0]; W.crew.push(mkCrew(cid,sb)); Sound.click(); renderPort(); updateHUD(); }; rw.appendChild(b); lBox.appendChild(rw); }
+    const crewM=shCnt>=3?0.80:(shCnt>=1?0.90:1.0);
+    for (const cid of Object.keys(CREW_DB)) { const cd=CREW_DB[cid], cc=Math.round(cd.cost*crewM), ccNeed=portCashNeed(p,cc), req=(cid==="knight"||cid==="ballista")?"smith":(cid==="footman"||cid==="archer"?"barracks":null), ok=!req||hasB(req); const rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<div><b>"+cd.name+"</b><br><span class='s-mut'>"+(ok?cd.role:("Нужно: "+(req==="smith"?"кузница":"казарма")))+"</span></div>"; const b=document.createElement("button"); b.className="s-btn"; b.innerHTML=portBtnLbl(p,cc); b.disabled=!ok||W.gold<ccNeed||W.crew.length>=SHIPS[W.ship.tier].crew; b.onclick=()=>{ payPortDebtOff(p,cc,"Найм: "+cd.name); p.dayServiceRev=(p.dayServiceRev||0)+Math.round(cc*0.3); const sb=p.bldgs.find(z=>z.done&&z.kind===(req||"townhall"))||p.bldgs[0]; W.crew.push(mkCrew(cid,sb)); Sound.click(); renderPort(); updateHUD(); }; rw.appendChild(b); lBox.appendChild(rw); }
     const rBox=document.createElement("div"); rBox.className="s-box"; rBox.innerHTML="<h4>Кузница и вещи</h4>";
     if (!hasB("smith")) rBox.innerHTML+="<div class='s-mut'>Кузница ещё не построена.</div>";
     else {
-      const sRm=p.benefactor?0.75:clamp(1-(W.rel[p.fac]||0)*0.0018,0.85,1.20);
-      for (const it of p.shop) { const pr=Math.max(10,Math.round(it.cost*sRm)), prNeed=portCashNeed(p,pr), rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<div><b>"+it.name+"</b><br><span class='s-mut'>"+descIt(it)+"</span></div>"; const b=document.createElement("button"); b.className="s-btn ok"; b.innerHTML=portBtnLbl(p,pr); b.disabled=W.gold<prNeed; b.onclick=()=>{ payPortDebtOff(p,pr,it.name); const copy={...it}; if(copy.slot!=="consumable" && !W.eq[copy.slot]){ W.eq[copy.slot]=copy; recalcHero(false); showB("Куплено и надето: "+copy.name); } else { W.inv.push(copy); showB("Куплено: "+copy.name+(copy.slot!=="consumable"?" (в рюкзаке, I)":"")); } if(it.slot!=="consumable") p.shop=p.shop.filter(x=>x.uid!==it.uid); Sound.gold(); renderPort(); updateHUD(); }; rw.appendChild(b); rBox.appendChild(rw); }
+      const sRm=shCnt>=3?0.75:(shCnt>=1?0.88:clamp(1-(W.rel[p.fac]||0)*0.0018,0.85,1.20));
+      for (const it of p.shop) { const pr=Math.max(10,Math.round(it.cost*sRm)), prNeed=portCashNeed(p,pr), rw=document.createElement("div"); rw.className="s-it"; rw.innerHTML="<div><b>"+it.name+"</b><br><span class='s-mut'>"+descIt(it)+"</span></div>"; const b=document.createElement("button"); b.className="s-btn ok"; b.innerHTML=portBtnLbl(p,pr); b.disabled=W.gold<prNeed; b.onclick=()=>{ payPortDebtOff(p,pr,it.name); p.dayServiceRev=(p.dayServiceRev||0)+Math.round(pr*0.3); const copy={...it}; if(copy.slot!=="consumable" && !W.eq[copy.slot]){ W.eq[copy.slot]=copy; recalcHero(false); showB("Куплено и надето: "+copy.name); } else { W.inv.push(copy); showB("Куплено: "+copy.name+(copy.slot!=="consumable"?" (в рюкзаке, I)":"")); } if(it.slot!=="consumable") p.shop=p.shop.filter(x=>x.uid!==it.uid); Sound.gold(); renderPort(); updateHUD(); }; rw.appendChild(b); rBox.appendChild(rw); }
       for (const it of W.inv) {
         const v=Math.max(10,Math.round(it.cost*0.55)), rw=document.createElement("div"); rw.className="s-it";
         if (isRelic(it)) {
@@ -8654,8 +8750,8 @@ function renderPort() {
           const upF=Math.max(0,Math.min(Math.floor(p.gold)-150,v)), rem=v-upF;
           const bs=document.createElement("button"); bs.className="s-btn ok"; bs.disabled=isHostile(p.fac)||p.razed; bs.innerHTML=rem>0?("В долг · "+iG(upF)+" + "+iD(rem)):("Продать · "+iG(v));
           bs.onclick=()=>{ if(upF>0) portPayPlayer(p,upF,"Реликвия: "+it.name); if(rem>0){ p.debtToPlayer=(p.debtToPlayer||0)+rem; p.debtOrig=(p.debtOrig||0)+rem; p.debtLastDay=W.day; p.debtWaitDays=0; logTx(p.name,W.hero.name,"Вексель за "+it.name+" ("+rem+"з)"); } installRelicInPort(p,it); addEcoEffort(p.fac, Math.round(v*1.4), true); W.inv=W.inv.filter(x=>x.uid!==it.uid); Sound.gold(); showB("Реликвия передана порту «"+p.name+"» ("+relicBuffDesc(it.id)+")"); renderPort(); updateHUD(); };
-          const bi=document.createElement("button"); bi.className="s-btn pri"; bi.disabled=isHostile(p.fac)||p.razed; bi.innerHTML="Во вклад · "+iG(v);
-          bi.onclick=()=>{ p.invested=(p.invested||0)+v; addEcoEffort(p.fac, Math.round(v*1.6), true); if(!p.benefactor&&p.invested>=BENEFACTOR_REQ){ p.benefactor=true; p.tradeProfit=0; p.divPending=0; p.tradeProfitRem=0; p.divDay=W.day; chRel(p.fac,25); } installRelicInPort(p,it); W.inv=W.inv.filter(x=>x.uid!==it.uid); Sound.fanfare(true); showB("Реликвия зачтена во вклад в «"+p.name+"»!"); renderPort(); updateHUD(); };
+          const bi=document.createElement("button"); bi.className="s-btn pri"; bi.disabled=isHostile(p.fac)||p.razed; bi.textContent="Подарить (+15 отн.)";
+          bi.onclick=()=>{ chRel(p.fac,15); addEcoEffort(p.fac, Math.round(v*1.6), true); installRelicInPort(p,it); W.inv=W.inv.filter(x=>x.uid!==it.uid); Sound.fanfare(true); showB("Реликвия подарена порту «"+p.name+"»!"); renderPort(); updateHUD(); };
           grp.appendChild(bs); grp.appendChild(bi); rw.appendChild(grp);
         } else {
           rw.innerHTML="<div><b>"+it.name+"</b></div>";
@@ -8676,7 +8772,11 @@ function renderInv() {
   if (invTab==="trade") {
     const tr=W.trade||{turnover:0,profit:0,contracts:0}, myC=W.ai.filter(x=>x.isPlayerConvoy);
     const top=document.createElement("div"); top.className="s-box"; top.style.marginBottom="10px";
-    top.innerHTML="<h4>Бухгалтерия и флот</h4><div class='s-rw'><span>Оборот поставок / прибыль караванов / контрактов:</span><b>"+tr.turnover+"з / "+tr.profit+"з / "+tr.contracts+"</b></div><div class='s-rw'><span>Лимит торговых судов (2 + Благодетель в портах, до 4):</span><b>"+myC.length+" / "+maxConvoys()+"</b></div>";
+    top.innerHTML="<h4>Доли в портах, вексели и караваны</h4><div class='s-rw'><span>Золото в кармане / Вексели фракций (потратить 1:1 или ждать выплаты):</span><b>"+iG(Math.floor(W.gold))+" / "+iD(allDebtTotal())+"</b></div><div class='s-rw'><span>Оборот контрактов / прибыль караванов / контрактов:</span><b>"+tr.turnover+"з / "+tr.profit+"з / "+tr.contracts+"</b></div><div class='s-rw'><span>Лимит торговых караванов (2 + порты с 3+ паями, до 4):</span><b>"+myC.length+" / "+maxConvoys()+"</b></div>"+(W.actQ&&W.actQ.type==="freight"?"<div class='s-rw'><span>Активный фрахт:</span><b style='color:#9de8a3;'>"+W.actQ.txt+" (плата "+W.actQ.rew+"з)</b></div>":"");
+    const shPorts=W.ports.filter(x=>!x.razed&&(portShares(x)>0||(x.debtToPlayer||0)>0));
+    if (shPorts.length) {
+      shPorts.forEach(sp=>{ const sn=portShares(sp), dt=Math.floor(sp.debtToPlayer||0); top.innerHTML+="<div class='s-it'><span><b>"+sp.name+"</b> <span class='s-mut'>("+FACS[sp.fac].name+")</span></span><span class='s-mut'>"+(sn>0?"Пай: <b>"+(sn*10)+"%</b> (вчера +"+(sp.lastDayDiv||0)+"з) ":"")+(dt>0?"Вексель: <b style='color:#7ee87e;'>"+dt+"з</b>":"")+"</span></div>"; });
+    } else { top.innerHTML+="<div class='s-mut' style='margin-top:4px;'>Долей и векселей пока нет — купить долю порта можно в Ратуше любого дружественного порта.</div>"; }
     body.appendChild(top);
     const cBox=document.createElement("div"); cBox.className="s-box"; cBox.style.marginBottom="10px"; cBox.innerHTML="<h4>Ваши торговые суда в море</h4>";
     if (!myC.length) cBox.innerHTML+="<div class='s-mut'>Собственных торговых судов пока нет — их можно снарядить на Верфи любого дружественного порта (650з).</div>";
@@ -8796,7 +8896,7 @@ function renderInv() {
     cb.innerHTML="<h4>Баланс золота в мире (контроль нулевой суммы)</h4><div class='s-mut'>Начальное золото мира: <b>"+W.worldGold0+"</b> | Сейчас учтено: <b>"+gb.total+"</b> | Расхождение: <b style='color:"+(diffG===0?"#5ce663":"#ff5b4a")+"'>"+(diffG>0?"+":"")+diffG+"</b><br>Шахты: "+gb.mines+" | Казны портов: "+gb.ports+" | Корабли: "+gb.ships+" | Сундуки: "+gb.chests+" | Ящики: "+gb.crates+" | В мешках рабочих: "+gb.peons+" | У тебя: "+gb.player+" | Потрачено на стройки/найм: "+gb.burned+"</div>";
     body.appendChild(cb);
     const tbl=document.createElement("table"); tbl.className="s-tbl"; tbl.innerHTML="<tr><th>Порт</th><th>Фракция</th><th>Казна</th><th>Дерево</th><th>В шахтах</th><th>Раб./Охр./Флот</th><th>Дело</th></tr>";
-    for (const p of W.ports) if(p.fac!=="cursed") { const mSum=(p.mines||(p.mine?[p.mine]:[])).reduce((s,m)=>s+(m?m.gold:0),0), tr=document.createElement("tr"); tr.innerHTML="<td><b>"+(p.benefactor?"<span style='color:#ffd94a;'>★</span> ":"")+p.name+"</b>"+(p.relics&&p.relics.length?" <span style='color:#ffd94a;'>◆"+p.relics.length+"</span>":"")+" (Ур."+p.tier+")"+(p.ecoRoleName?" <span class='s-mut' style='font-size:9px;'>["+p.ecoRoleName+"]</span>":"")+"</td><td><span class='s-bdg' style='background:"+FACS[p.fac].color+"'>"+FACS[p.fac].name+"</span></td><td>"+p.gold+"з"+(p.debtToPlayer>0?"<br><span style='color:#7ee87e;font-size:9px;'>долг "+Math.floor(p.debtToPlayer)+"з</span>":"")+"</td><td>"+p.wood+"д / "+p.oil+"н</td><td>"+mSum+"</td><td>"+(W.peons.filter(x=>x.portId===p.id).length+W.units.filter(x=>x.portId===p.id).length+W.ai.filter(x=>x.homeId===p.id).length)+"/"+(6+p.bldgs.filter(b=>b.kind==="farm"&&b.done).length*4)+" ("+(W.facMem[p.fac]?Object.keys(W.facMem[p.fac].ports).length:1)+" пор.)</td><td class='s-mut'>"+p.status+"</td></tr>"; tbl.appendChild(tr); }
+    for (const p of W.ports) if(p.fac!=="cursed") { const mSum=(p.mines||(p.mine?[p.mine]:[])).reduce((s,m)=>s+(m?m.gold:0),0), shP=portShares(p), tr=document.createElement("tr"); tr.innerHTML="<td><b>"+(shP>0?"<span style='color:#ffd94a;'>★"+(shP*10)+"%</span> ":"")+p.name+"</b>"+(p.relics&&p.relics.length?" <span style='color:#ffd94a;'>◆"+p.relics.length+"</span>":"")+" (Ур."+p.tier+")"+(p.ecoRoleName?" <span class='s-mut' style='font-size:9px;'>["+p.ecoRoleName+"]</span>":"")+"</td><td><span class='s-bdg' style='background:"+FACS[p.fac].color+"'>"+FACS[p.fac].name+"</span></td><td>"+p.gold+"з"+(p.debtToPlayer>0?"<br><span style='color:#7ee87e;font-size:9px;'>векс. "+Math.floor(p.debtToPlayer)+"з</span>":"")+"</td><td>"+p.wood+"д / "+p.oil+"н</td><td>"+mSum+"</td><td>"+(W.peons.filter(x=>x.portId===p.id).length+W.units.filter(x=>x.portId===p.id).length+W.ai.filter(x=>x.homeId===p.id).length)+"/"+(6+p.bldgs.filter(b=>b.kind==="farm"&&b.done).length*4)+" ("+(W.facMem[p.fac]?Object.keys(W.facMem[p.fac].ports).length:1)+" пор.)</td><td class='s-mut'>"+p.status+"</td></tr>"; tbl.appendChild(tr); }
     body.appendChild(tbl);
     const lg=document.createElement("div"); lg.className="s-box"; lg.style.marginTop="10px"; lg.innerHTML="<h4>Последние переводы золота</h4><div class='s-mut'>"+(W.ledger.length?W.ledger.slice(0,12).join("<br>"):"Сделок пока не было.")+"</div>";
     body.appendChild(lg);
@@ -8850,8 +8950,8 @@ function renderDip() {
 }
 
 const SAVE_K = "wc2_sea_save_v1";
-function saveG() { try { localStorage.setItem(SAVE_K, JSON.stringify({ seed:W.seed, nid:W.nid, time:W.time, day:W.day, dTime, ports:W.ports.map(p=>({id:p.id,name:p.name,fac:p.fac,bio:p.bio,x:p.x,y:p.y,dockX:p.dockX,dockY:p.dockY,shoreX:p.shoreX,shoreY:p.shoreY,prod:p.prod,need:p.need,hasLight:!!p.hasLight,shop:p.shop||[],governor:!!p.governor,stock:p.stock,gHp:p.gHp,gMax:p.gMax,siege:p.siege,threat:p.threat||0,seaThreat:p.seaThreat||0,landThreat:p.landThreat||0,threatX:p.threatX??p.shoreX,threatY:p.threatY??p.shoreY,gold:p.gold,wood:p.wood,oil:p.oil,tier:p.tier,razed:!!p.razed,mine:p.mine,mines:p.mines,bldgs:p.bldgs,status:p.status,invested:p.invested||0,benefactor:!!p.benefactor,tradeProfit:p.tradeProfit||0,divPending:p.divPending||0,tradeProfitRem:p.tradeProfitRem||0,divDay:p.divDay||1,divPaid:p.divPaid||0,style:p.style||"mercantile",ecoRole:p.ecoRole||"balanced",ecoRoleName:p.ecoRoleName||"Сбалансированный",angOff:p.angOff||0,starving:!!p.starving,prosper:!!p.prosper,noPowder:!!p.noPowder,powderShots:p.powderShots||0,relics:p.relics||[],debtToPlayer:p.debtToPlayer||0,debtOrig:p.debtOrig||0,debtPaid:p.debtPaid||0,debtDefaulted:p.debtDefaulted||0,debtLastDay:p.debtLastDay||0,debtWaitDays:p.debtWaitDays||0})), peons:W.peons.map(pn=>({...pn,path:[]})), hasShip:W.hasShip, facMem:W.facMem, oilRigs:W.oilRigs, wildMines:W.wildMines||[], rubbles:W.rubbles, chests:W.chests, crates:W.crates, maps:W.maps, exp:Array.from(W.exp), fogMem:W.fogMem||{ports:{},bldgs:{},rigs:{},chests:{},dungs:{}}, rel:W.rel, bnt:W.bnt, member:W.member, payDay:W.payDay, hero:W.hero, ship:W.ship, crew:W.crew, inv:W.inv, cargo:W.cargo, cargoOrigin:W.cargoOrigin||{}, eq:W.eq, gold:W.gold, stats:W.stats, actQ:W.actQ, dragon:W.dragon, ai:W.ai.map(x=>({...x,seaPath:null})), units:W.units.map(u=>({...u,path:[]})), escort:W.escort, escortMode:W.escortMode, dungeons:W.dungeons.map(d=>({id:d.id,cleared:d.cleared,looted:d.looted,gold:d.gold})), wars:W.wars, facAI:W.facAI||{}, guildPhase:W.guildPhase||"peace", guildSchemeT:W.guildSchemeT||0, guildLastP:W.guildLastP||0, guildLastDay:W.guildLastDay||0, guildStageTargets:W.guildStageTargets||{alliance:null,horde:null}, burned:W.burned, worldGold0:W.worldGold0, warHistory:W.warHistory||[], facEffort:W.facEffort||initEffortState(), plEffort:W.plEffort||initEffortState(), merit:W.merit||0, meritLog:W.meritLog||[], meritPaidTotal:W.meritPaidTotal||0, meritDonatedTotal:W.meritDonatedTotal||0, ledger:W.ledger, priceBook:W.priceBook||{}, trade:W.trade, quests:W.quests||[], selCls, selFac })); Sound.ready(); showB("Сохранено (F5)"); } catch { showB("Ошибка сохранения"); } }
-function loadG() { try { const raw=localStorage.getItem(SAVE_K); if(!raw){ showB("Сохранений нет"); return; } const d=JSON.parse(raw); selCls=d.selCls||"knight"; selFac=(d.selFac==="guild"?"alliance":(d.selFac||"alliance")); buildWorld(d.seed); W.nid=d.nid; W.time=d.time; W.day=d.day; dTime=d.dTime; d.ports.forEach(ps=>{ let p=W.ports.find(x=>x.id===ps.id); if(!p){ p={...ps,shop:ps.shop||[],ecoT:0,craftT:0}; W.ports.push(p); } else Object.assign(p,ps); p.invested=p.invested||0; p.benefactor=!!p.benefactor; p.tradeProfit=p.tradeProfit||0; p.divPending=p.divPending||0; p.tradeProfitRem=p.tradeProfitRem||0; p.divDay=p.divDay||W.day; p.divPaid=p.divPaid||0; p.relics=Array.isArray(p.relics)?p.relics:[]; p.debtToPlayer=p.debtToPlayer||0; p.debtOrig=p.debtOrig||0; p.debtPaid=p.debtPaid||0; p.debtDefaulted=p.debtDefaulted||0; p.debtLastDay=p.debtLastDay||0; p.debtWaitDays=p.debtWaitDays||0; p.threat=p.threat||0; p.seaThreat=p.seaThreat||0; p.landThreat=p.landThreat||0; p.threatX=p.threatX??p.shoreX; p.threatY=p.threatY??p.shoreY; if(typeof p.gHp!=="number"||isNaN(p.gHp)) p.gHp=220; if(typeof p.gMax!=="number"||isNaN(p.gMax)) p.gMax=220; }); W.chests=d.chests; W.crates=d.crates; W.maps=d.maps; W.exp=new Uint8Array(d.exp); W.fogA=new Float32Array(SW*SH); for(let i=0;i<SW*SH;i++) W.fogA[i]=(W.exp[i]===2?0.0:(W.exp[i]===1?0.56:1.0)); W.seenTiles=W.tiles.slice(); W.fogMem=d.fogMem||{ports:{},bldgs:{},rigs:{},chests:{},dungs:{}}; W.rel=d.rel; W.bnt=d.bnt; W.member=d.member; W.payDay=d.payDay; W.hero={id:-1,path:[],...d.hero}; if(!W.hero.onShip){ W.hero.txi=clamp(Math.floor(W.hero.x),1,SW-2); W.hero.tyi=clamp(Math.floor(W.hero.y),1,SH-2); W.hero.x=W.hero.txi+0.5; W.hero.y=W.hero.tyi+0.5; } W.ship={seaPath:null,...d.ship}; W.hasShip=!!d.hasShip; cam.free=false; if(d.facMem) W.facMem=d.facMem; if(Array.isArray(d.oilRigs)) W.oilRigs=d.oilRigs.map(r=>({...r,hp:r.hp??650,maxHp:r.maxHp??650})); W.wildMines=Array.isArray(d.wildMines)?d.wildMines:[]; const mMap=new Map(), canonM=m=>{ if(!m) return m; const k=m.x+","+m.y; if(mMap.has(k)) return mMap.get(k); mMap.set(k,m); return m; }; W.wildMines=W.wildMines.map(canonM); W.ports.forEach(p=>{ if(Array.isArray(p.mines)) p.mines=p.mines.map(canonM); p.mine=canonM(p.mine); }); if(Array.isArray(d.rubbles)) W.rubbles=d.rubbles; W.ports.forEach(pt=>pt.bldgs.forEach(b=>{ if(b.maxHp===undefined){ b.maxHp=BLDG_HP[b.kind]||600; b.hp=b.done?b.maxHp:Math.round(b.maxHp*b.prog); } })); W.crew=d.crew; W.inv=d.inv; W.cargo=d.cargo; W.cargoOrigin=d.cargoOrigin||{}; W.eq=d.eq; W.gold=d.gold; W.stats=d.stats; if(Array.isArray(d.ai)) W.ai=d.ai; if(Array.isArray(d.units)) W.units=d.units; if(Array.isArray(d.peons)) W.peons=d.peons; W.escort=d.escort||null; W.escortMode=d.escortMode||"guard"; if(W.hasShip&&!isWtr(Math.floor(W.ship.x),Math.floor(W.ship.y))){ const fsw=findFreeShipWater(W.ship.x,W.ship.y); W.ship.x=fsw.x+0.5; W.ship.y=fsw.y+0.5; } if(W.escort&&!isWtr(Math.floor(W.escort.x),Math.floor(W.escort.y))){ const fsw=findFreeShipWater(W.escort.x,W.escort.y); W.escort.x=fsw.x+0.5; W.escort.y=fsw.y+0.5; } W.deck=null; W.dung=null; if(Array.isArray(d.dungeons)) d.dungeons.forEach(ds=>{ const dg=W.dungeons.find(x=>x.id===ds.id); if(dg){ dg.cleared=ds.cleared; dg.looted=!!ds.looted; dg.gold=ds.gold??dg.gold; } }); W.burned=d.burned||0; W.worldGold0=d.worldGold0||goldBreakdown().total; W.warHistory=Array.isArray(d.warHistory)?d.warHistory:[]; W.facEffort=d.facEffort||initEffortState(); W.plEffort=d.plEffort||initEffortState(); ensureWarTelemetry(); W.merit=d.merit||0; W.meritLog=Array.isArray(d.meritLog)?d.meritLog:[]; W.meritPaidTotal=d.meritPaidTotal||0; W.meritDonatedTotal=d.meritDonatedTotal||0; W.ports.forEach(pt=>syncPortRelics(pt)); if(d.wars&&typeof d.wars==="object") W.wars=d.wars; W.facAI=(d.facAI&&typeof d.facAI==="object")?d.facAI:{}; MFACS.forEach(f=>ensureFacAI(f)); W.guildPhase=d.guildPhase||"peace"; W.guildSchemeT=d.guildSchemeT||0; W.guildLastP=d.guildLastP||0; W.guildLastDay=d.guildLastDay||0; W.guildStageTargets=d.guildStageTargets||{alliance:null,horde:null}; W.ledger=Array.isArray(d.ledger)?d.ledger:[]; W.priceBook=(d.priceBook&&typeof d.priceBook==="object")?d.priceBook:{}; W.trade=d.trade||{turnover:0,profit:0,contracts:0}; W.quests=Array.isArray(d.quests)?d.quests:[]; W.actQ=d.actQ; if(W.actQ&&W.actQ.type==="hunt"&&!W.ai.some(x=>x.id===W.actQ.tid)){ const s=spawnAI("horde","war",W.ship.x+16,W.ship.y-16,null,1); W.actQ.tid=s.id; } W.dragon=d.dragon; W.units.forEach(u=>{ if(!Number.isInteger(u.txi)){ u.txi=clamp(Math.floor(u.x),1,SW-2); u.tyi=clamp(Math.floor(u.y),1,SH-2); u.x=u.txi+0.5; u.y=u.tyi+0.5; } }); W.peons.forEach(pn=>{ if(pn.st!=="mine"&&!Number.isInteger(pn.txi)){ pn.txi=clamp(Math.floor(pn.x),1,SW-2); pn.tyi=clamp(Math.floor(pn.y),1,SH-2); pn.x=pn.txi+0.5; pn.y=pn.tyi+0.5; } }); W.ports.forEach(p => { if (!p.razed) (p.mines || (p.mine ? [p.mine] : [])).forEach(m => { if (m) clearMinePad(m, p.x, p.y); }); }); (W.wildMines || []).forEach(m => clearMinePad(m)); chunkCache.clear(); bakeWm(); rebuildSeaGrid(); rebuildSolidGrid(); recalcHero(false); updateVision(); document.getElementById("so-menu").classList.add("hid"); closeM(); centerCam((W.hero.onShip?W.ship.x:W.hero.x)*TILE,(W.hero.onShip?W.ship.y:W.hero.y)*TILE); Sound.horn(); showB("Загружено (F9)"); updateHUD(); } catch { showB("Ошибка загрузки"); } }
+function saveG() { try { localStorage.setItem(SAVE_K, JSON.stringify({ seed:W.seed, nid:W.nid, time:W.time, day:W.day, dTime, ports:W.ports.map(p=>({id:p.id,name:p.name,fac:p.fac,bio:p.bio,x:p.x,y:p.y,dockX:p.dockX,dockY:p.dockY,shoreX:p.shoreX,shoreY:p.shoreY,prod:p.prod,need:p.need,hasLight:!!p.hasLight,shop:p.shop||[],governor:!!p.governor,stock:p.stock,gHp:p.gHp,gMax:p.gMax,siege:p.siege,threat:p.threat||0,seaThreat:p.seaThreat||0,landThreat:p.landThreat||0,threatX:p.threatX??p.shoreX,threatY:p.threatY??p.shoreY,gold:p.gold,wood:p.wood,oil:p.oil,tier:p.tier,razed:!!p.razed,mine:p.mine,mines:p.mines,bldgs:p.bldgs,status:p.status,invested:p.invested||0,benefactor:!!p.benefactor,shares:portShares(p),dayTradeRev:p.dayTradeRev||0,dayMarketRev:p.dayMarketRev||0,dayServiceRev:p.dayServiceRev||0,dayMineRev:p.dayMineRev||0,lastDayProfit:p.lastDayProfit||0,lastDayDiv:p.lastDayDiv||0,tradeProfit:p.tradeProfit||0,divPending:p.divPending||0,tradeProfitRem:p.tradeProfitRem||0,divDay:p.divDay||1,divPaid:p.divPaid||0,style:p.style||"mercantile",ecoRole:p.ecoRole||"balanced",ecoRoleName:p.ecoRoleName||"Сбалансированный",angOff:p.angOff||0,starving:!!p.starving,prosper:!!p.prosper,noPowder:!!p.noPowder,powderShots:p.powderShots||0,relics:p.relics||[],debtToPlayer:p.debtToPlayer||0,debtOrig:p.debtOrig||0,debtPaid:p.debtPaid||0,debtDefaulted:p.debtDefaulted||0,debtLastDay:p.debtLastDay||0,debtWaitDays:p.debtWaitDays||0})), peons:W.peons.map(pn=>({...pn,path:[]})), hasShip:W.hasShip, facMem:W.facMem, oilRigs:W.oilRigs, wildMines:W.wildMines||[], rubbles:W.rubbles, chests:W.chests, crates:W.crates, maps:W.maps, exp:Array.from(W.exp), fogMem:W.fogMem||{ports:{},bldgs:{},rigs:{},chests:{},dungs:{}}, rel:W.rel, bnt:W.bnt, member:W.member, payDay:W.payDay, hero:W.hero, ship:W.ship, crew:W.crew, inv:W.inv, cargo:W.cargo, cargoOrigin:W.cargoOrigin||{}, eq:W.eq, gold:W.gold, stats:W.stats, actQ:W.actQ, dragon:W.dragon, ai:W.ai.map(x=>({...x,seaPath:null})), units:W.units.map(u=>({...u,path:[]})), escort:W.escort, escortMode:W.escortMode, dungeons:W.dungeons.map(d=>({id:d.id,cleared:d.cleared,looted:d.looted,gold:d.gold})), wars:W.wars, facAI:W.facAI||{}, guildPhase:W.guildPhase||"peace", guildSchemeT:W.guildSchemeT||0, guildLastP:W.guildLastP||0, guildLastDay:W.guildLastDay||0, guildStageTargets:W.guildStageTargets||{alliance:null,horde:null}, burned:W.burned, worldGold0:W.worldGold0, warHistory:W.warHistory||[], facEffort:W.facEffort||initEffortState(), plEffort:W.plEffort||initEffortState(), merit:W.merit||0, meritLog:W.meritLog||[], meritPaidTotal:W.meritPaidTotal||0, meritDonatedTotal:W.meritDonatedTotal||0, holdBills:!!W.holdBills, ledger:W.ledger, priceBook:W.priceBook||{}, trade:W.trade, quests:W.quests||[], selCls, selFac })); Sound.ready(); showB("Сохранено (F5)"); } catch { showB("Ошибка сохранения"); } }
+function loadG() { try { const raw=localStorage.getItem(SAVE_K); if(!raw){ showB("Сохранений нет"); return; } const d=JSON.parse(raw); selCls=d.selCls||"knight"; selFac=(d.selFac==="guild"?"alliance":(d.selFac||"alliance")); buildWorld(d.seed); W.nid=d.nid; W.time=d.time; W.day=d.day; dTime=d.dTime; d.ports.forEach(ps=>{ let p=W.ports.find(x=>x.id===ps.id); if(!p){ p={...ps,shop:ps.shop||[],ecoT:0,craftT:0}; W.ports.push(p); } else Object.assign(p,ps); p.invested=p.invested||0; p.shares=typeof ps.shares==="number"?ps.shares:(ps.benefactor?3:0); p.benefactor=p.shares>=3; p.dayTradeRev=ps.dayTradeRev||0; p.dayMarketRev=ps.dayMarketRev||0; p.dayServiceRev=ps.dayServiceRev||0; p.dayMineRev=ps.dayMineRev||0; p.lastDayProfit=ps.lastDayProfit||0; p.lastDayDiv=ps.lastDayDiv||0; p.tradeProfit=p.tradeProfit||0; p.divPending=p.divPending||0; p.tradeProfitRem=p.tradeProfitRem||0; p.divDay=p.divDay||W.day; p.divPaid=p.divPaid||0; p.relics=Array.isArray(p.relics)?p.relics:[]; p.debtToPlayer=p.debtToPlayer||0; p.debtOrig=p.debtOrig||0; p.debtPaid=p.debtPaid||0; p.debtDefaulted=p.debtDefaulted||0; p.debtLastDay=p.debtLastDay||0; p.debtWaitDays=p.debtWaitDays||0; p.threat=p.threat||0; p.seaThreat=p.seaThreat||0; p.landThreat=p.landThreat||0; p.threatX=p.threatX??p.shoreX; p.threatY=p.threatY??p.shoreY; if(typeof p.gHp!=="number"||isNaN(p.gHp)) p.gHp=220; if(typeof p.gMax!=="number"||isNaN(p.gMax)) p.gMax=220; }); W.chests=d.chests; W.crates=d.crates; W.maps=d.maps; W.exp=new Uint8Array(d.exp); W.fogA=new Float32Array(SW*SH); for(let i=0;i<SW*SH;i++) W.fogA[i]=(W.exp[i]===2?0.0:(W.exp[i]===1?0.56:1.0)); W.seenTiles=W.tiles.slice(); W.fogMem=d.fogMem||{ports:{},bldgs:{},rigs:{},chests:{},dungs:{}}; W.rel=d.rel; W.bnt=d.bnt; W.member=d.member; W.payDay=d.payDay; W.hero={id:-1,path:[],...d.hero}; if(!W.hero.onShip){ W.hero.txi=clamp(Math.floor(W.hero.x),1,SW-2); W.hero.tyi=clamp(Math.floor(W.hero.y),1,SH-2); W.hero.x=W.hero.txi+0.5; W.hero.y=W.hero.tyi+0.5; } W.ship={seaPath:null,...d.ship}; W.hasShip=!!d.hasShip; cam.free=false; if(d.facMem) W.facMem=d.facMem; if(Array.isArray(d.oilRigs)) W.oilRigs=d.oilRigs.map(r=>({...r,hp:r.hp??650,maxHp:r.maxHp??650})); W.wildMines=Array.isArray(d.wildMines)?d.wildMines:[]; const mMap=new Map(), canonM=m=>{ if(!m) return m; const k=m.x+","+m.y; if(mMap.has(k)) return mMap.get(k); mMap.set(k,m); return m; }; W.wildMines=W.wildMines.map(canonM); W.ports.forEach(p=>{ if(Array.isArray(p.mines)) p.mines=p.mines.map(canonM); p.mine=canonM(p.mine); }); if(Array.isArray(d.rubbles)) W.rubbles=d.rubbles; W.ports.forEach(pt=>pt.bldgs.forEach(b=>{ if(b.maxHp===undefined){ b.maxHp=BLDG_HP[b.kind]||600; b.hp=b.done?b.maxHp:Math.round(b.maxHp*b.prog); } })); W.crew=d.crew; W.inv=d.inv; W.cargo=d.cargo; W.cargoOrigin=d.cargoOrigin||{}; W.eq=d.eq; W.gold=d.gold; W.stats=d.stats; if(Array.isArray(d.ai)) W.ai=d.ai; if(Array.isArray(d.units)) W.units=d.units; if(Array.isArray(d.peons)) W.peons=d.peons; W.escort=d.escort||null; W.escortMode=d.escortMode||"guard"; if(W.hasShip&&!isWtr(Math.floor(W.ship.x),Math.floor(W.ship.y))){ const fsw=findFreeShipWater(W.ship.x,W.ship.y); W.ship.x=fsw.x+0.5; W.ship.y=fsw.y+0.5; } if(W.escort&&!isWtr(Math.floor(W.escort.x),Math.floor(W.escort.y))){ const fsw=findFreeShipWater(W.escort.x,W.escort.y); W.escort.x=fsw.x+0.5; W.escort.y=fsw.y+0.5; } W.deck=null; W.dung=null; if(Array.isArray(d.dungeons)) d.dungeons.forEach(ds=>{ const dg=W.dungeons.find(x=>x.id===ds.id); if(dg){ dg.cleared=ds.cleared; dg.looted=!!ds.looted; dg.gold=ds.gold??dg.gold; } }); W.burned=d.burned||0; W.worldGold0=d.worldGold0||goldBreakdown().total; W.warHistory=Array.isArray(d.warHistory)?d.warHistory:[]; W.facEffort=d.facEffort||initEffortState(); W.plEffort=d.plEffort||initEffortState(); ensureWarTelemetry(); W.merit=d.merit||0; W.meritLog=Array.isArray(d.meritLog)?d.meritLog:[]; W.meritPaidTotal=d.meritPaidTotal||0; W.meritDonatedTotal=d.meritDonatedTotal||0; W.ports.forEach(pt=>syncPortRelics(pt)); if(d.wars&&typeof d.wars==="object") W.wars=d.wars; W.facAI=(d.facAI&&typeof d.facAI==="object")?d.facAI:{}; MFACS.forEach(f=>ensureFacAI(f)); W.guildPhase=d.guildPhase||"peace"; W.guildSchemeT=d.guildSchemeT||0; W.guildLastP=d.guildLastP||0; W.guildLastDay=d.guildLastDay||0; W.guildStageTargets=d.guildStageTargets||{alliance:null,horde:null}; W.ledger=Array.isArray(d.ledger)?d.ledger:[]; W.priceBook=(d.priceBook&&typeof d.priceBook==="object")?d.priceBook:{}; W.trade=d.trade||{turnover:0,profit:0,contracts:0}; W.holdBills=!!d.holdBills; W.quests=Array.isArray(d.quests)?d.quests:[]; W.actQ=d.actQ; if(W.actQ&&W.actQ.type==="hunt"&&!W.ai.some(x=>x.id===W.actQ.tid)){ const s=spawnAI("horde","war",W.ship.x+16,W.ship.y-16,null,1); W.actQ.tid=s.id; } W.dragon=d.dragon; W.units.forEach(u=>{ if(!Number.isInteger(u.txi)){ u.txi=clamp(Math.floor(u.x),1,SW-2); u.tyi=clamp(Math.floor(u.y),1,SH-2); u.x=u.txi+0.5; u.y=u.tyi+0.5; } }); W.peons.forEach(pn=>{ if(pn.st!=="mine"&&!Number.isInteger(pn.txi)){ pn.txi=clamp(Math.floor(pn.x),1,SW-2); pn.tyi=clamp(Math.floor(pn.y),1,SH-2); pn.x=pn.txi+0.5; pn.y=pn.tyi+0.5; } }); W.ports.forEach(p => { if (!p.razed) (p.mines || (p.mine ? [p.mine] : [])).forEach(m => { if (m) clearMinePad(m, p.x, p.y); }); }); (W.wildMines || []).forEach(m => clearMinePad(m)); chunkCache.clear(); bakeWm(); rebuildSeaGrid(); rebuildSolidGrid(); recalcHero(false); updateVision(); document.getElementById("so-menu").classList.add("hid"); closeM(); centerCam((W.hero.onShip?W.ship.x:W.hero.x)*TILE,(W.hero.onShip?W.ship.y:W.hero.y)*TILE); Sound.horn(); showB("Загружено (F9)"); updateHUD(); } catch { showB("Ошибка загрузки"); } }
 function centerCam(wx, wy) { const vw=cv.width/cam.zoom, vh=cv.height/cam.zoom; cam.x=clamp(wx-vw/2,0,SW*TILE-vw); cam.y=clamp(wy-vh/2,0,SH*TILE-vh); }
 function resize() { const vp=document.getElementById("sea-vp"), nw=Math.max(200,vp.clientWidth), nh=Math.max(200,vp.clientHeight); if(cv.width!==nw||cv.height!==nh){ cv.width=nw; cv.height=nh; } ctx.imageSmoothingEnabled=false; }
 const s2w = (sx,sy) => ({ x:cam.x+sx/cam.zoom, y:cam.y+sy/cam.zoom });
@@ -9337,7 +9437,7 @@ function dbgAuditRelicsAndMerit() {
     if (dNow > 0 && !p.razed && !isHostile(p.fac)) {
       let dt = rm.debtTrack.get(p.id);
       if (!dt || dNow < dt.debt) rm.debtTrack.set(p.id, { day:W.day, debt:dNow, richDays:0 });
-      else if (W.day > dt.day) { dt.day = W.day; if (p.gold >= 450) dt.richDays++; else dt.richDays = 0; if (dt.richDays >= 2) dbgIssue("WARN","finance","debt_stall:"+p.id,"Богатый порт "+p.name+" не гасит вексель "+dt.richDays+" дн.",p.x,p.y,p.fac,{portId:p.id,noAscii:true,detail:"gold="+p.gold+" debt="+dNow+" waitDays="+(p.debtWaitDays||0)}); }
+      else if (W.day > dt.day) { dt.day = W.day; if (p.gold >= 600) dt.richDays++; else dt.richDays = 0; if (dt.richDays >= 2) dbgIssue("WARN","finance","debt_stall:"+p.id,"Богатый порт "+p.name+" не гасит вексель "+dt.richDays+" дн.",p.x,p.y,p.fac,{portId:p.id,noAscii:true,detail:"gold="+p.gold+" debt="+dNow+" waitDays="+(p.debtWaitDays||0)}); }
     } else rm.debtTrack.delete(p.id);
   }
   for (const u of W.units) {
